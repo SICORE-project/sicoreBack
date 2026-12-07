@@ -245,7 +245,7 @@ class FraisDeplacementPdfController extends Controller
         $lignes = $missions->map(function (MissionDeplacement $mission) use ($roles) {
             $role = $roles[$mission->beneficiaire_id] ?? [];
             $beneficiaire = $mission->beneficiaire;
-            $categorie = $role['categorie'] ?? $mission->statut_agent;
+            $categorie = ($role['categorie'] ?? null) ?: ($mission->statut_agent ?: $beneficiaire?->categorie_personnel);
 
             return [
                 'centre' => $role['centre'] ?? 'Sans centre',
