@@ -78,6 +78,8 @@ class IndemniteCorrectionController extends Controller
                         'centre' => $centre->centre,
                         'centre_id' => $centre->id,
                         'metier' => $metierGroupe->metier,
+                        'fonction' => $fonction,
+                        'categorie_personnel' => $enseignant->pivot->categorie_personnel ?: $enseignant->categorie_personnel,
                         'indemnite_correction_id' => $existante?->id,
                         'nombre_copies' => $existante?->nombre_copies,
                         'taux_copie' => $existante?->taux_copie,
