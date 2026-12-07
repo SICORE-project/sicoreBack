@@ -58,6 +58,8 @@ class IndemniteSurveillanceController extends Controller
                         'centre' => $centre->centre,
                         'centre_id' => $centre->id,
                         'metier' => $metierGroupe->metier,
+                        'fonction' => $fonction,
+                        'categorie_personnel' => $enseignant->pivot->categorie_personnel ?: $enseignant->categorie_personnel,
                         'indemnite_surveillance_id' => $existante?->id,
                         'nombre_heures' => $existante?->nombre_heures,
                         'tarif_horaire' => $existante?->tarif_horaire,
