@@ -65,6 +65,18 @@ trait ValidatesTeacherIdentity
             || in_array(mb_strtolower(trim((string) $corps->code)), ['fonctionnaire', 'fonc'], true));
     }
 
+    /**
+     * Nombre de parts fiscales, règle unique (création, modification, édition IA) :
+     * 1 part (célibataire) ou 2 parts (marié…), moins 0,5 si le conjoint travaille,
+     * plus 0,5 par enfant, plafonné à 5. Le formulaire applique la même formule à l'affichage.
+     */
+    protected function teacherTaxParts(bool $celibataire, int $enfants, bool $conjointTravaille): float
+    {
+        $base = $celibataire ? 1 : ($conjointTravaille ? 1.5 : 2);
+
+        return min(5, $base + max(0, $enfants) * .5);
+    }
+
     protected function prepareTeacherSituation(): void
     {
         $this->mergeIfMissing(['statut' => 'en_activite']);

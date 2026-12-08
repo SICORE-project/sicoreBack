@@ -29,7 +29,7 @@ class UpdateIaTeacherRequest extends UpdateEnseignantRequest
         'situation_matrimoniale' => ['est_en_couple', 'nombre_parts_fiscales', 'nombre_femmes', 'conjoint_travaille'],
         'nombre_enfants' => ['nombre_parts_fiscales'],
         'nombre_femmes' => ['nombre_femmes'],
-        'conjoint_travaille' => ['conjoint_travaille'],
+        'conjoint_travaille' => ['conjoint_travaille', 'nombre_parts_fiscales'],
         'diplome_id' => ['salaire_brut'],
         'categorie_id' => ['salaire_brut'],
         'ief_id' => ['ia_id'],
