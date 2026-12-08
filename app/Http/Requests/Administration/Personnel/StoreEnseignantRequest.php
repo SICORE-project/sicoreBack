@@ -117,7 +117,8 @@ class StoreEnseignantRequest extends FormRequest
                 'max:20', "regex:/\A\+?[0-9][0-9 ()-]*\z/"],
 
             'email' => [
-                'nullable',
+                // Obligatoire : le compte SICORE de l'enseignant est créé avec cette adresse.
+                'required',
                 'email',
                 'max:100',
                 Rule::unique('enseignants', 'email'),
@@ -363,6 +364,9 @@ class StoreEnseignantRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'email.required' => 'L’adresse e-mail est obligatoire : elle sert à créer le compte SICORE de l’enseignant.',
+            'email.email' => 'Veuillez saisir une adresse e-mail valide.',
+            'date_naissance.required' => 'La date de naissance est obligatoire.',
             'date_statut.before_or_equal' => 'La date du changement de statut ne peut pas être dans le futur.',
             ...$this->teacherIdentityMessages(),
             'nombre_femmes.integer' => 'Le nombre de femmes doit être un nombre entier.',

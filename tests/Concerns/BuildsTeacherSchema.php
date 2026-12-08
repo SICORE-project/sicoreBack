@@ -69,7 +69,16 @@ trait BuildsTeacherSchema
         DB::table('diplomes')->insert(['id' => 6, 'categorie_id' => 5, 'libelle' => 'Licence', 'salaire_brut' => 250000]);
         Schema::create('users', function (Blueprint $table): void {
             $table->id();
+            // E-mail obligatoire à l'enrôlement : unicité vérifiée sur users et compte enseignant lié.
+            $table->string('email')->nullable()->unique();
+            $table->unsignedBigInteger('enseignant_id')->nullable();
             $table->softDeletes();
+        });
+        // Sans rôle « enseignant » actif, TeacherAccountService ne crée pas de compte.
+        Schema::create('roles', function (Blueprint $table): void {
+            $table->id();
+            $table->string('slug');
+            $table->boolean('est_actif')->default(true);
         });
         DB::table('users')->insert(['id' => 8]);
         Schema::create('payroll_audit_logs', function (Blueprint $table): void {

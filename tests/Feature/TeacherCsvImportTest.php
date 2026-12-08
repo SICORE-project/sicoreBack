@@ -28,7 +28,7 @@ class TeacherCsvImportTest extends TestCase
 
     private function upload(array $rows, array $extra = [])
     {
-        $headers = ['matricule', 'nom', 'prenom', 'date_naissance', 'cni', 'telephone',
+        $headers = ['matricule', 'nom', 'prenom', 'date_naissance', 'email', 'cni', 'telephone',
             'statut_enseignant_id', 'ia_id', 'ief_id', 'situation_matrimoniale', 'nombre_enfants',
             'code_banque', 'code_guichet', 'numero_compte', 'cle_rib'];
         $stream = fopen('php://temp', 'r+');
@@ -36,7 +36,7 @@ class TeacherCsvImportTest extends TestCase
         fputcsv($stream, array_merge($headers, array_keys($extra)), ';', '"', '');
         foreach ($rows as $changes) {
             $row = array_replace(array_combine($headers, ['202600001/A', 'Diop', 'Awa', '1990-01-01',
-                '1234567890123', '771234567', '3', '1', '2', 'celibataire', '0',
+                'awa.diop@example.test', '1234567890123', '771234567', '3', '1', '2', 'celibataire', '0',
                 'SN100', '00001', '000123456789', '01']), $extra, $changes);
             fputcsv($stream, array_values($row), ';', '"', '');
         }
@@ -57,13 +57,26 @@ class TeacherCsvImportTest extends TestCase
         $this->assertDatabaseCount('payroll_audit_logs', 1);
     }
 
+    public function test_email_is_required_for_each_imported_teacher(): void
+    {
+        $this->mock(OrganizationalScope::class)->shouldReceive('allows')->andReturn(true);
+        $this->upload([['email' => '']])->assertOk()->assertJsonPath('count', 0)
+            ->assertJsonStructure(['blocked' => [['errors' => ['email']]]]);
+        $csv = "matricule;nom;prenom;date_naissance;cni;telephone;statut_enseignant_id;ief_id;code_banque;code_guichet;numero_compte
+";
+        $this->postJson('/api/admin/personnel/enseignants/import', [
+            'csv' => UploadedFile::fake()->createWithContent('enseignants.csv', $csv),
+        ])->assertUnprocessable()->assertJsonValidationErrors('csv');
+        $this->assertDatabaseCount('enseignants', 0);
+    }
+
     public function test_reduced_template_derives_ia_and_rib_without_weakening_scope(): void
     {
         $this->mock(OrganizationalScope::class)->shouldReceive('allows')
             ->withArgs(fn ($user, $teacher) => (int) $teacher->ia_id === 1 && (int) $teacher->ief_id === 2)
             ->andReturn(true);
-        $csv = "matricule;nom;prenom;date_naissance;cni;telephone;statut_enseignant_id;ief_id;situation_matrimoniale;nombre_enfants;code_banque;code_guichet;numero_compte\n"
-            ."202600001/A;Diop;Awa;1990-01-01;1234567890123;771234567;3;2;celibataire;0;SN100;00001;000123456789\n";
+        $csv = "matricule;nom;prenom;date_naissance;email;cni;telephone;statut_enseignant_id;ief_id;situation_matrimoniale;nombre_enfants;code_banque;code_guichet;numero_compte\n"
+            ."202600001/A;Diop;Awa;1990-01-01;awa.diop@example.test;1234567890123;771234567;3;2;celibataire;0;SN100;00001;000123456789\n";
         $this->postJson('/api/admin/personnel/enseignants/import', [
             'csv' => UploadedFile::fake()->createWithContent('enseignants.csv', $csv),
         ])->assertCreated()->assertJsonPath('count', 1);
@@ -75,8 +88,8 @@ class TeacherCsvImportTest extends TestCase
 
     private function uploadLabels(string $ief = 'Dakar Plateau', string $separator = ';', string $encoding = 'UTF-8')
     {
-        $csv = "matricule;nom;prenom;date_naissance;cni;telephone;statut_enseignant;ief;situation_matrimoniale;nombre_enfants;code_banque;code_guichet;numero_compte\n"
-            ."202600001/A;Diop;Awa;1990-01-01;1234567890123;771234567;vacataire;{$ief};celibataire;0;SN100;00001;000123456789\n";
+        $csv = "matricule;nom;prenom;date_naissance;email;cni;telephone;statut_enseignant;ief;situation_matrimoniale;nombre_enfants;code_banque;code_guichet;numero_compte\n"
+            ."202600001/A;Diop;Awa;1990-01-01;awa.diop@example.test;1234567890123;771234567;vacataire;{$ief};celibataire;0;SN100;00001;000123456789\n";
         $csv = str_replace(';', $separator, $csv);
         $csv = mb_convert_encoding($csv, $encoding, 'UTF-8');
         return $this->postJson('/api/admin/personnel/enseignants/import', [
