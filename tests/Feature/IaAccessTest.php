@@ -168,6 +168,22 @@ class IaAccessTest extends TestCase
             ->assertJsonCount(1, 'data.iefs')->assertJsonCount(1, 'data.dernieres_operations')->assertDontSee('HorsPerimetre');
     }
 
+    public function test_dashboard_counts_deceased_abandoned_and_retired_teachers_of_own_ia_only(): void
+    {
+        DB::table('enseignants')->where('id', 1)->update(['statut' => 'decede']);
+        DB::table('enseignants')->insert([
+            ['id' => 5, 'nom' => 'Local', 'prenom' => 'Abandon', 'matricule' => 'MAT5', 'ia_id' => 1, 'ief_id' => 1, 'lieu_service_id' => 1, 'statut' => 'abandon', 'type_engagement' => 'contractuel'],
+            ['id' => 6, 'nom' => 'HorsPerimetre', 'prenom' => 'Retraite', 'matricule' => 'MAT6', 'ia_id' => 2, 'ief_id' => 2, 'lieu_service_id' => 2, 'statut' => 'retraite', 'type_engagement' => 'contractuel'],
+        ]);
+        $this->getJson('/api/ia/dashboard')->assertOk()
+            ->assertJsonPath('data.indicateurs.decedes', 1)->assertJsonPath('data.indicateurs.abandons', 1)
+            ->assertJsonPath('data.indicateurs.retraites', 0);
+        $this->getJson('/api/ia/enseignants?statut=abandon')->assertOk()
+            ->assertJsonPath('total', 1)->assertJsonPath('data.0.statut', 'abandon');
+        $this->getJson('/api/ia/enseignants?statut=retraite')->assertOk()->assertJsonPath('total', 0);
+        $this->getJson('/api/ia/enseignants?statut=en_activite')->assertUnprocessable();
+    }
+
     public function test_moved_teacher_keeps_past_payslip_in_paying_ia(): void
     {
         // L'agent 1 (payé par Dakar en septembre) est muté à Thiès : son bulletin reste à Dakar.

@@ -412,6 +412,13 @@ class EnseignantResource extends JsonResource
             'statut_libelle' =>
                 $this->statut_libelle,
 
+            'date_statut' =>
+                $this->date_statut?->toDateString(),
+
+            'statut_modifie_par' => $this->statut_modifie_par
+                ? trim(($this->statutModifiePar?->prenom ?? '').' '.($this->statutModifiePar?->nom ?? '')) ?: null
+                : null,
+
             'est_actif' =>
                 (bool) $this->est_actif,
 

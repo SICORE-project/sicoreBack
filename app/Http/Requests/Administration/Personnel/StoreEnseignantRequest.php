@@ -215,6 +215,8 @@ class StoreEnseignantRequest extends FormRequest
                 ]),
             ],
 
+            'date_statut' => ['nullable', 'date', 'before_or_equal:today'],
+
             'est_actif' => [
                 'required',
                 'boolean',
@@ -361,6 +363,7 @@ class StoreEnseignantRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'date_statut.before_or_equal' => 'La date du changement de statut ne peut pas être dans le futur.',
             ...$this->teacherIdentityMessages(),
             'nombre_femmes.integer' => 'Le nombre de femmes doit être un nombre entier.',
             'nombre_femmes.min' => 'Le nombre de femmes ne peut pas être négatif.',

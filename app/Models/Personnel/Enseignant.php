@@ -24,6 +24,9 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Enseignant extends Model
 {
+    /** Situations où l'enseignant ne travaille plus : il est automatiquement désactivé. */
+    public const STATUTS_SORTIS = ['decede', 'abandon', 'retraite'];
+
     use \App\Models\Concerns\HasTeacherEmploymentStatus, \App\Models\Concerns\DerivesTeacherIaFromIef;
 
     use HasFactory, SoftDeletes;
@@ -86,6 +89,7 @@ class Enseignant extends Model
 
         'statut',
         'date_statut',
+        'statut_modifie_par',
         'date_recrutement',
         'date_prise_service',
         'date_fin_contrat',
@@ -137,6 +141,12 @@ class Enseignant extends Model
             User::class,
             'created_by'
         );
+    }
+
+    /** Auteur du dernier changement de statut (situation). */
+    public function statutModifiePar()
+    {
+        return $this->belongsTo(User::class, 'statut_modifie_par');
     }
 
     public function updatedBy()

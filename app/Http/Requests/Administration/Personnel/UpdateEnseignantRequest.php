@@ -176,6 +176,7 @@ class UpdateEnseignantRequest extends FormRequest
             'discipline_id' => ['nullable', 'integer', 'exists:disciplines,id'],
             'statut_enseignant_id' => ['required', 'integer', 'exists:statuts_enseignant,id'],
             'statut' => ['nullable', Rule::in(['en_activite', 'retraite', 'suspension_provisoire', 'abandon', 'decede', 'integre', 'radie', 'cessation_paiement'])],
+            'date_statut' => ['nullable', 'date', 'before_or_equal:today'],
             'est_actif' => ['sometimes', 'required', 'boolean'],
         ];
     }
@@ -183,6 +184,7 @@ class UpdateEnseignantRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'date_statut.before_or_equal' => 'La date du changement de statut ne peut pas être dans le futur.',
             'compte_bancaire.code_banque.size' => 'Le code banque doit comporter exactement 5 caractères.',
             'compte_bancaire.code_guichet.size' => 'Le code guichet doit comporter exactement 5 caractères.',
             'compte_bancaire.numero_compte.size' => 'Le numéro de compte doit comporter exactement 12 caractères.',
