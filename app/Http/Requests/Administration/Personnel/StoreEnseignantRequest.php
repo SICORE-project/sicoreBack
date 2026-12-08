@@ -239,8 +239,8 @@ class StoreEnseignantRequest extends FormRequest
             ],
 
             'compte_bancaire.code_banque' => ['required', 'string', 'size:5', 'regex:/\ASN[0-9]{3}\z/'],
-            'compte_bancaire.code_guichet' => ['required', 'string', 'size:5', 'regex:/\A[0-9]{5}\z/'],
-            'compte_bancaire.numero_compte' => ['required', 'string', 'size:12', 'regex:/\A[0-9]{12}\z/'],
+            'compte_bancaire.code_guichet' => ['required', 'string', 'size:5', 'regex:/\A[0-9]{5}\z/', \App\Support\TeacherRib::keyRule($this->input('compte_bancaire'), 'code_guichet')],
+            'compte_bancaire.numero_compte' => ['required', 'string', 'size:12', 'regex:/\A[0-9]{12}\z/', \App\Support\TeacherRib::keyRule($this->input('compte_bancaire'), 'numero_compte')],
 
             'compte_bancaire.rib' => [
                 'required',
@@ -254,6 +254,8 @@ class StoreEnseignantRequest extends FormRequest
                 'string',
                 'size:2',
                 "regex:/\A[0-9]+\z/",
+                // Clé saisie comparée à la clé calculée par le système.
+                \App\Support\TeacherRib::keyRule($this->input('compte_bancaire')),
             ],
 
             'compte_bancaire.iban' => [
