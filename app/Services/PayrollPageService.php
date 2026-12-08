@@ -1815,7 +1815,8 @@ private function notGeneratedReport(?PayrollPeriod $period): array
 
         // Validation de l'Édition par l'IA (PayrollEditionService) ; les fiches se modifient dans Gestion du personnel.
         $editionIa = $this->iaScopeId ?? (filled($criteria['ia_id'] ?? null) ? (int) $criteria['ia_id'] : null);
-        $edition = app(PayrollEditionService::class)->pageData($period, $editionIa, $this->iaScopeId !== null);
+        // Validation par corps : le filtre « Corps d'enseignant » désigne le corps à valider.
+        $edition = app(PayrollEditionService::class)->pageData($period, $editionIa, $this->iaScopeId !== null, $statusId);
 
         return [
             'columns' => $columns, 'rows' => $rows, 'actions' => [],
