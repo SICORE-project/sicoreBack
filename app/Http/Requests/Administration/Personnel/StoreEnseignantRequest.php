@@ -121,6 +121,8 @@ class StoreEnseignantRequest extends FormRequest
                 'email',
                 'max:100',
                 Rule::unique('enseignants', 'email'),
+                // Le compte enseignant est créé à l'enrôlement avec cet e-mail.
+                Rule::unique('users', 'email'),
             ],
 
             'adresse' => [
@@ -370,7 +372,7 @@ class StoreEnseignantRequest extends FormRequest
             'salaire_brut.min' => 'Le salaire brut ne peut pas être négatif.',
             'cni.regex' => 'Le numéro de carte d’identité doit contenir entre 13 et 15 chiffres.',
             'cni.unique' => 'Ce numéro de carte d’identité est déjà utilisé par un autre enseignant.',
-            'email.unique' => 'Cette adresse e-mail est déjà utilisée par un autre enseignant.',
+            'email.unique' => 'Cette adresse e-mail est déjà utilisée par un autre enseignant ou un compte utilisateur.',
             'compte_bancaire.rib.unique' => 'Ce RIB complet est déjà associé à un autre enseignant.',
             'matricule.required' =>
                 'Le matricule est obligatoire.',

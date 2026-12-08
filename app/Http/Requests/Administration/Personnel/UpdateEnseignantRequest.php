@@ -123,7 +123,9 @@ class UpdateEnseignantRequest extends FormRequest
             'lieu_naissance' => ['nullable', 'string', 'max:100'],
             'genre' => ['nullable', Rule::in(['M', 'F', 'masculin', 'feminin'])],
             'telephone' => ['sometimes', 'required', 'string', 'max:20', "regex:/\A\+?[0-9][0-9 ()-]*\z/"],
-            'email' => ['nullable', 'email', 'max:100', Rule::unique('enseignants', 'email')->ignore($this->route('id'))],
+            'email' => ['nullable', 'email', 'max:100', Rule::unique('enseignants', 'email')->ignore($this->route('id')),
+                Rule::unique('users', 'email')->where(fn ($query) => $query->where(fn ($query) => $query
+                    ->whereNull('enseignant_id')->orWhere('enseignant_id', '<>', (int) $this->route('id'))))],
             'adresse' => ['nullable', 'string', 'max:255'],
             'cni' => ['sometimes', 'required', 'string', 'regex:/\A[0-9]{13,15}\z/', Rule::unique('enseignants', 'cni')->ignore($this->route('id'))],
             'diplome_id' => ['nullable', 'integer', 'exists:diplomes,id', function ($attribute, $value, $fail): void {
@@ -197,7 +199,7 @@ class UpdateEnseignantRequest extends FormRequest
             'salaire_brut.min' => 'Le salaire brut ne peut pas être négatif.',
             'cni.regex' => 'Le numéro de carte d’identité doit contenir entre 13 et 15 chiffres.',
             'cni.unique' => 'Ce numéro de carte d’identité est déjà utilisé par un autre enseignant.',
-            'email.unique' => 'Cette adresse e-mail est déjà utilisée par un autre enseignant.',
+            'email.unique' => 'Cette adresse e-mail est déjà utilisée par un autre enseignant ou un compte utilisateur.',
             'compte_bancaire.rib.unique' => 'Ce RIB complet est déjà associé à un autre enseignant.',
             'matricule.required' => 'Le matricule est obligatoire.',
             'matricule.unique' => 'Ce matricule existe déjà.',

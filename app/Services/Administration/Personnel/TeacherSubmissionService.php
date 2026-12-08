@@ -38,7 +38,7 @@ class TeacherSubmissionService
             Validator::make($data, [
                 'cni' => [Rule::unique('enseignants', 'cni')],
                 'matricule' => [Rule::unique('enseignants', 'matricule')],
-                'email' => ['nullable', Rule::unique('enseignants', 'email')],
+                'email' => ['nullable', Rule::unique('enseignants', 'email'), Rule::unique('users', 'email')],
                 'indice' => ['nullable', Rule::unique('enseignants', 'indice')],
                 'compte_bancaire.rib' => [Rule::unique('comptes_bancaires_enseignants', 'rib')],
             ], ['unique' => 'Cette valeur est déjà utilisée. Le dossier ne peut pas être validé.'])->validate();

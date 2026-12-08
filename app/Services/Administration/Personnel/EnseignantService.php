@@ -105,6 +105,8 @@ class EnseignantService
                     );
             }
 
+            app(TeacherAccountService::class)->provision($enseignant, $userId);
+
             PayrollAuditLog::create([
                 'user_id' => $userId,
                 'action' => 'teacher.created',
@@ -197,6 +199,9 @@ class EnseignantService
                 ]);
             }
         }
+
+        // Dossier enrôlé sans e-mail : le compte est créé dès que l'e-mail est renseigné.
+        app(TeacherAccountService::class)->provision($enseignant, $userId);
 
         return $this->find($enseignant->id);
     }
