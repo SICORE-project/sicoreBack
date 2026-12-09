@@ -87,6 +87,9 @@ class EnseignantResource extends JsonResource
             'date_naissance' =>
                 $this->date_naissance?->format('Y-m-d'),
 
+            // Départ à la retraite (60 ans) : date et alerte (un mois avant, jusqu'à résolution).
+            ...\App\Support\TeacherRetirement::fields($this->date_naissance, $this->statut),
+
             'lieu_naissance' =>
                 $this->lieu_naissance,
 

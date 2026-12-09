@@ -45,6 +45,7 @@ class IaController extends Controller
                 'abandons' => (int) ($situations['abandon'] ?? 0),
                 'retraites' => (int) ($situations['retraite'] ?? 0),
                 'integres' => (int) ($situations['integre'] ?? 0),
+                'retraites_proches' => \App\Support\TeacherRetirement::scope(clone $teachers, 'e')->count(),
             ];
             foreach (['ief_id' => 'iefs', 'lieu_service_id' => 'lieu_de_services'] as $field => $table) {
                 // Comptage par structure grâce à l'index, puis ajout des libellés : évite une
@@ -104,7 +105,8 @@ class IaController extends Controller
             $query->where(fn ($q) => $q->where('e.nom', 'like', '%'.$term.'%')->orWhere('e.prenom', 'like', '%'.$term.'%')->orWhere('e.matricule', 'like', '%'.$term.'%'));
         }
 
-        $teachers = $query->orderBy('e.nom')->orderBy('e.id')->paginate(20, ['e.id', 'e.matricule', 'e.nom', 'e.prenom', 'e.statut', 'e.date_prise_service', 'e.type_engagement']);
+        $teachers = $query->orderBy('e.nom')->orderBy('e.id')->paginate(20, ['e.id', 'e.matricule', 'e.nom', 'e.prenom', 'e.statut', 'e.date_prise_service', 'e.type_engagement', ...(\App\Support\TeacherRetirement::available() ? ['e.date_naissance'] : [])]);
+        $teachers->getCollection()->transform(fn ($t) => (object) ((array) $t + \App\Support\TeacherRetirement::fields($t->date_naissance ?? null, $t->statut ?? null)));
 
         // Statistiques sur tout le périmètre de l'IA, sans les filtres de recherche.
         $scope = $this->scope->teachers($request->user());
