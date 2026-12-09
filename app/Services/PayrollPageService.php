@@ -10,6 +10,7 @@ use App\Models\PayrollElement;
 use App\Models\PayrollPayslip;
 use App\Models\PayrollPeriod;
 use App\Services\Paie\EtatSalaire\EtatSalaireReport;
+use App\Support\TeacherEngagement;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -1164,21 +1165,46 @@ private function notGeneratedReport(?PayrollPeriod $period): array
     /** @return array<int, array<string, mixed>> */
      /** @return array<int, array<string, mixed>> */
         /** @return array<int, array<string, mixed>> */
+        /**
+         * Corps proposés dans l'Édition : statuts contractuels puis vacataires (même règle que
+         * TeacherEngagement), sans fonctionnaires ni option « Tous ».
+         *
+         * @return array<int, array{value: int, label: string}>
+         */
+        private function editionCorpsOptions(): array
+        {
+            if (! Schema::hasTable('statuts_enseignant')) {
+                return [];
+            }
+            $order = array_flip(array_keys(PayrollEditionService::CORPS));
+
+            return DB::table('statuts_enseignant')->orderBy('libelle')->get(['id', 'libelle'])
+                ->map(fn ($s) => ['value' => (int) $s->id, 'label' => $s->libelle, 'corps' => TeacherEngagement::typeOfStatus((int) $s->id)])
+                ->filter(fn ($o) => isset($order[$o['corps']]))
+                ->sortBy(fn ($o) => $order[$o['corps']])
+                ->map(fn ($o) => ['value' => $o['value'], 'label' => $o['label']])
+                ->values()->all();
+        }
+
         private function filters(Collection $periods, ?PayrollPeriod $selected, string $slug): array
         {
             // Filtres spécifiques pour la page Édition
             if ($slug === 'paie-edition') {
+                // Contractuels et vacataires se traitent séparément : pas d'option « Tous » (required),
+                // contractuels proposés par défaut.
+                $corpsOptions = $this->editionCorpsOptions();
+                $corpsValue = request('statuts_enseignant_id') ?? request('corps_id');
+                if (! in_array((string) $corpsValue, array_map(fn ($o) => (string) $o['value'], $corpsOptions), true)) {
+                    $corpsValue = $corpsOptions[0]['value'] ?? null;
+                }
+
                 return [
                     [
                         'name' => 'statuts_enseignant_id',
                         'label' => 'Corps d\'enseignant',
-                        'value' => request('statuts_enseignant_id') ?? request('corps_id'),
-                        'options' => Schema::hasTable('statuts_enseignant')
-                            ? DB::table('statuts_enseignant')
-                                ->whereRaw("LOWER(libelle) NOT LIKE '%fonctionnaire%'")
-                                ->orderBy('libelle')->get()
-                                ->map(fn ($c) => ['value' => $c->id, 'label' => $c->libelle])->toArray()
-                            : [],
+                        'value' => $corpsValue,
+                        'required' => true,
+                        'options' => $corpsOptions,
                     ],
                     [
                         'name' => 'annee_academique_id',
@@ -1593,6 +1619,13 @@ private function notGeneratedReport(?PayrollPeriod $period): array
             }
         }
         $statusId = $criteria['statuts_enseignant_id'] ?? $criteria['statut_enseignant_id'] ?? $criteria['corps_id'] ?? null;
+        // Un seul corps à la fois : Contractuel ou Vacataire, jamais « Tous ».
+        if (PayrollEditionService::corpsOfStatus($statusId) === null) {
+            return [
+                'columns' => [], 'rows' => [], 'actions' => [],
+                'notice' => 'Choisissez le corps d’enseignant : Contractuel ou Vacataire. Les deux corps se traitent séparément.',
+            ];
+        }
         $yearId = $criteria['annee_academique_id'] ?? $criteria['academic_year_id'] ?? null;
         if (filled($yearId) && (!$period || !in_array((int) $period->id, $this->periodIdsForAcademicYear((int) $yearId), true))) {
             return [
