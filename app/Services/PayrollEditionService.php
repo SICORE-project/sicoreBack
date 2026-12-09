@@ -49,6 +49,15 @@ class PayrollEditionService
         'institut_financier_id' => 'Banque',
         'syndicat_id' => 'Syndicat',
         'mutuelle_id' => 'Mutuelle',
+        'statut' => 'Statut',
+        'date_statut' => 'Date du statut',
+        'est_actif' => 'Actif',
+    ];
+
+    /** Statuts (situation) proposés au gestionnaire IA, comme dans la fiche Personnel. */
+    public const STATUTS = [
+        'en_activite' => 'En activité', 'abandon' => 'Abandon', 'retraite' => 'Retraité', 'decede' => 'Décédé',
+        'integre' => 'Intégré (mis en solde)', 'suspension_provisoire' => 'Suspension provisoire', 'cessation_paiement' => 'Cessation de paiement',
     ];
 
     /** Enregistre la fiche (Gestion du personnel > Enseignants) et journalise ce qui a changé. */
@@ -359,8 +368,13 @@ class PayrollEditionService
                 'code_guichet' => $account?->code_guichet,
                 'numero_compte' => $account?->numero_compte,
                 'cle_rib' => $account?->cle_rib,
+                'statut' => $raw->statut ?? 'en_activite',
+                'date_statut' => property_exists($raw, 'date_statut') ? $date($raw->date_statut) : null,
             ],
             'options' => [
+                'statuts' => collect(self::STATUTS)->map(fn ($label, $value) => ['value' => $value, 'label' => $label])->values()
+                    // Un statut hors liste (radié) reste affiché tel quel.
+                    ->when($raw->statut && ! isset(self::STATUTS[$raw->statut]), fn ($c) => $c->push(['value' => $raw->statut, 'label' => ucfirst(str_replace('_', ' ', $raw->statut))])),
                 'iefs' => $list('iefs', 'libelle', fn ($q) => $q->where('ia_id', $ia))->map(fn ($r) => ['value' => $r->id, 'label' => $r->libelle])->values(),
                 'lieux_service' => $list('lieu_de_services', 'libelle', fn ($q) => $q->where('ia_id', $ia))->map(fn ($r) => ['value' => $r->id, 'label' => $r->libelle, 'ief_id' => $r->ief_id])->values(),
                 'diplomes' => $list('diplomes')->map(fn ($r) => ['value' => $r->id, 'label' => $r->libelle])->values(),
@@ -403,7 +417,7 @@ class PayrollEditionService
         foreach (array_keys(self::TRACKED) as $field) {
             if (property_exists($t, $field)) $values[$field] = $t->{$field};
         }
-        foreach (['date_prise_service', 'date_recrutement', 'date_fin_contrat'] as $field) {
+        foreach (['date_prise_service', 'date_recrutement', 'date_fin_contrat', 'date_statut'] as $field) {
             if (! empty($values[$field])) $values[$field] = substr((string) $values[$field], 0, 10);
         }
         $values['rib'] = $account?->rib;

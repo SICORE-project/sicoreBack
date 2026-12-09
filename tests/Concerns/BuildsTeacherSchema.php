@@ -94,5 +94,6 @@ trait BuildsTeacherSchema
             $table->timestamp('created_at')->useCurrent();
         });
         (require database_path('migrations/2026_12_08_100000_add_statut_modifie_par_to_enseignants.php'))->up();
+        (require database_path('migrations/2026_12_09_120000_create_enseignant_statut_historiques_table.php'))->up();
     }
 }

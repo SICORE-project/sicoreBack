@@ -26,6 +26,7 @@ Route::prefix('ia')->middleware('role:gestionnaire_ia')->group(function () {
     Route::post('teacher-submissions/{id}/documents', [\App\Http\Controllers\Api\Admin\Personnel\TeacherDocumentController::class, 'submissionStore'])->whereNumber('id')->middleware('permission:enseignants.read');
     Route::get('teacher-submissions/{id}/documents/{document}', [\App\Http\Controllers\Api\Admin\Personnel\TeacherDocumentController::class, 'submissionDownload'])->whereNumber(['id', 'document'])->middleware('permission:enseignants.read');
     // Pièces justificatives des enseignants de l'IA.
+    Route::get('enseignants/{id}/statuts', [\App\Http\Controllers\Api\Admin\Personnel\TeacherStatusHistoryController::class, 'index'])->whereNumber('id')->middleware('permission:enseignants.read');
     Route::get('enseignants/{id}/documents', [\App\Http\Controllers\Api\Admin\Personnel\TeacherDocumentController::class, 'index'])->whereNumber('id')->middleware('permission:enseignants.read');
     Route::post('enseignants/{id}/documents', [\App\Http\Controllers\Api\Admin\Personnel\TeacherDocumentController::class, 'store'])->whereNumber('id')->middleware('permission:enseignants.update');
     Route::get('enseignants/{id}/documents/{document}', [\App\Http\Controllers\Api\Admin\Personnel\TeacherDocumentController::class, 'download'])->whereNumber(['id', 'document'])->middleware('permission:enseignants.read');

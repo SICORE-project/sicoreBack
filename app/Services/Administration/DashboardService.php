@@ -99,11 +99,12 @@ class DashboardService
                 $data['cards'][] = $this->card('Vacataires', $engagements['vacataire'], 'fa-user-clock', group: 'Personnel');
             } else {
                 $data['cards'][] = $this->card('Enseignants en activité', (clone $teachers)->where('statut', 'en_activite')->count(), 'fa-user-check', group: 'Personnel');
-                $situations = (clone $teachers)->whereIn('statut', ['decede', 'abandon', 'retraite'])
+                $situations = (clone $teachers)->whereIn('statut', ['decede', 'abandon', 'retraite', 'integre'])
                     ->groupBy('statut')->selectRaw('statut, COUNT(*) as total')->pluck('total', 'statut');
                 $data['cards'][] = $this->card('Décédés', (int) ($situations['decede'] ?? 0), 'fa-cross', group: 'Personnel');
                 $data['cards'][] = $this->card('Abandons', (int) ($situations['abandon'] ?? 0), 'fa-person-walking-arrow-right', group: 'Personnel');
                 $data['cards'][] = $this->card('Retraités', (int) ($situations['retraite'] ?? 0), 'fa-person-cane', group: 'Personnel');
+                $data['cards'][] = $this->card('Intégrés (mis en solde)', (int) ($situations['integre'] ?? 0), 'fa-user-tie', group: 'Personnel');
             }
             $withoutEmail = (clone $teachers)->where(fn ($q) => $q->whereNull('email')->orWhere('email', ''))->count();
             if ($withoutEmail) $data['notices'][] = "$withoutEmail enseignant(s) sans adresse e-mail. Coordonnées à compléter.";

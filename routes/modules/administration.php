@@ -382,6 +382,7 @@ Route::prefix('admin')->group(function () {
             Route::get('/submissions/{id}/documents/{document}', [\App\Http\Controllers\Api\Admin\Personnel\TeacherDocumentController::class, 'submissionDownload'])->whereNumber(['id', 'document'])->middleware('role:super_admin');
 
             // Pièces justificatives du dossier (chargées à l'enrôlement ou lors d'une mise à jour).
+            Route::get('/{id}/statuts', [\App\Http\Controllers\Api\Admin\Personnel\TeacherStatusHistoryController::class, 'index'])->whereNumber('id')->middleware('permission:enseignants.read');
             Route::get('/{id}/documents', [\App\Http\Controllers\Api\Admin\Personnel\TeacherDocumentController::class, 'index'])->whereNumber('id')->middleware('permission:enseignants.read');
             Route::post('/{id}/documents', [\App\Http\Controllers\Api\Admin\Personnel\TeacherDocumentController::class, 'store'])->whereNumber('id')->middleware('permission:enseignants.create,enseignants.update');
             Route::get('/{id}/documents/{document}', [\App\Http\Controllers\Api\Admin\Personnel\TeacherDocumentController::class, 'download'])->whereNumber(['id', 'document'])->middleware('permission:enseignants.read');

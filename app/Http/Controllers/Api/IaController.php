@@ -38,12 +38,13 @@ class IaController extends Controller
                 'contractuels' => $engagements['contractuel'],
                 'vacataires' => $engagements['vacataire'],
             ];
-            $situations = (clone $teachers)->whereIn('e.statut', ['decede', 'abandon', 'retraite'])
+            $situations = (clone $teachers)->whereIn('e.statut', ['decede', 'abandon', 'retraite', 'integre'])
                 ->groupBy('e.statut')->selectRaw('e.statut, COUNT(*) as total')->pluck('total', 'statut');
             $data['indicateurs'] += [
                 'decedes' => (int) ($situations['decede'] ?? 0),
                 'abandons' => (int) ($situations['abandon'] ?? 0),
                 'retraites' => (int) ($situations['retraite'] ?? 0),
+                'integres' => (int) ($situations['integre'] ?? 0),
             ];
             foreach (['ief_id' => 'iefs', 'lieu_service_id' => 'lieu_de_services'] as $field => $table) {
                 // Comptage par structure grâce à l'index, puis ajout des libellés : évite une
@@ -84,7 +85,7 @@ class IaController extends Controller
 
     public function teachers(Request $request)
     {
-        $data = $request->validate(['search' => ['nullable', 'string', 'max:100'], 'page' => ['nullable', 'integer', 'min:1'], 'ief_id' => ['nullable', 'integer'], 'lieu_service_id' => ['nullable', 'integer'], 'engagement' => ['nullable', 'in:non_fonctionnaires,contractuel,vacataire'], 'statut' => ['nullable', 'in:decede,abandon,retraite']]);
+        $data = $request->validate(['search' => ['nullable', 'string', 'max:100'], 'page' => ['nullable', 'integer', 'min:1'], 'ief_id' => ['nullable', 'integer'], 'lieu_service_id' => ['nullable', 'integer'], 'engagement' => ['nullable', 'in:non_fonctionnaires,contractuel,vacataire'], 'statut' => ['nullable', 'in:decede,abandon,retraite,integre']]);
         $query = $this->scope->teachers($request->user());
         if (($data['engagement'] ?? null) === 'non_fonctionnaires') {
             TeacherEngagement::filter($query, ['contractuel', 'vacataire'], 'e');

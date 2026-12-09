@@ -77,4 +77,43 @@ class TeacherStatusTraceTest extends TestCase
         $this->assertFalse($fresh->est_actif);
         $this->assertSame(0, DB::table('payroll_audit_logs')->where('action', 'teacher.status_changed')->count());
     }
+
+    public function test_integration_mise_en_solde_deactivates_and_is_historised(): void
+    {
+        $this->travelTo('2026-01-05 09:00:00');
+        $teacher = $this->teacher();
+        $this->travelTo('2026-12-09 09:00:00');
+
+        $this->service->update($teacher->fresh(), ['statut' => 'integre', 'date_statut' => '2026-11-01'], 8);
+        $fresh = $teacher->fresh();
+        $this->assertSame('integre', $fresh->statut);
+        $this->assertSame('Intégré (mis en solde)', $fresh->statut_libelle);
+        $this->assertFalse($fresh->est_actif, 'Mis en solde : sort de la paie SICORE.');
+        $this->assertSame('2026-11-01', $fresh->date_statut->toDateString());
+
+        $history = DB::table('enseignant_statut_historiques')->where('enseignant_id', $teacher->id)->orderBy('id')->get();
+        $this->assertCount(2, $history);
+        $this->assertSame(['creation', null, 'en_activite', '2026-01-05'], [$history[0]->origine, $history[0]->ancien_statut, $history[0]->nouveau_statut, substr($history[0]->date_statut, 0, 10)]);
+        $this->assertSame(['saisie', 'en_activite', 'integre', '2026-11-01', 1], [$history[1]->origine, $history[1]->ancien_statut, $history[1]->nouveau_statut, substr($history[1]->date_statut, 0, 10), (int) $history[1]->ia_id]);
+        $this->assertSame([1, 0], [(int) $history[1]->est_actif_avant, (int) $history[1]->est_actif_apres]);
+        $this->assertSame(8, (int) $history[1]->modifie_par);
+
+        // Historique exposé (plus récent d'abord).
+        $api = $this->service->statutHistorique($fresh);
+        $this->assertSame('integre', $api[0]['nouveau_statut']);
+        $this->assertSame('Intégré (mis en solde)', $api[0]['nouveau_statut_libelle']);
+        $this->assertSame('En activité', $api[0]['ancien_statut_libelle']);
+
+        // Annulation (erreur de saisie) : réactivé, et l'annulation est elle aussi historisée.
+        $this->service->update($fresh, ['statut' => 'en_activite'], 8);
+        $this->assertTrue($teacher->fresh()->est_actif);
+        $this->assertSame(3, DB::table('enseignant_statut_historiques')->where('enseignant_id', $teacher->id)->count());
+    }
+
+    public function test_unchanged_status_adds_no_history(): void
+    {
+        $teacher = $this->teacher();
+        $this->service->update($teacher->fresh(), ['nom' => 'Ndiaye', 'statut' => 'en_activite'], 8);
+        $this->assertSame(1, DB::table('enseignant_statut_historiques')->where('enseignant_id', $teacher->id)->count());
+    }
 }

@@ -3,6 +3,7 @@
 namespace App\Services\Administration\Personnel;
 
 use App\Models\Personnel\Enseignant;
+use App\Models\Personnel\EnseignantStatutHistorique;
 use App\Models\PayrollAuditLog;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -43,6 +44,7 @@ class EnseignantService
             $data = $this->traceStatut($data, null, $userId);
 
             $enseignant = Enseignant::create($data);
+            $this->historiserStatut($enseignant, null, null, $userId, 'creation');
 
             if (!empty($compteBancaire) && collect(Arr::except($compteBancaire, ['type_virement', 'est_principal', 'est_actif']))->filter(fn ($value) => $value !== null && $value !== '')->isNotEmpty()) {
 
@@ -168,6 +170,7 @@ class EnseignantService
         $avant['date_statut'] = $enseignant->date_statut?->toDateString();
         $enseignant->update($data);
         if (array_key_exists('statut_modifie_par', $data)) {
+            $this->historiserStatut($enseignant, $avant['statut'] ?? null, isset($avant['est_actif']) ? (bool) $avant['est_actif'] : null, $userId, 'saisie');
             PayrollAuditLog::create([
                 'user_id' => $userId,
                 'action' => 'teacher.status_changed',
@@ -247,14 +250,49 @@ class EnseignantService
             unset($data['date_statut']);
         }
 
-        if (in_array($nouveau, Enseignant::STATUTS_SORTIS, true)) {
+        if (in_array($nouveau, Enseignant::STATUTS_DESACTIVES, true)) {
+            // Décès, abandon, retraite, intégration (mise en solde) : sortie du module et de la paie.
             $data['est_actif'] = false;
-        } elseif ($statutChange && in_array($ancien, Enseignant::STATUTS_SORTIS, true) && $nouveau === 'en_activite') {
+        } elseif ($statutChange && in_array($ancien, Enseignant::STATUTS_DESACTIVES, true) && $nouveau === 'en_activite') {
             // Retour en activité (correction d'une erreur de saisie, réintégration).
             $data['est_actif'] = true;
         }
 
         return $data;
+    }
+
+    /**
+     * Une ligne d'historique par statut pris (création, changement de statut ou de sa date),
+     * avec l'IA, l'IEF et le type d'enseignant du moment : base des statistiques.
+     */
+    private function historiserStatut(Enseignant $enseignant, ?string $ancien, ?bool $actifAvant, ?int $userId, string $origine): void
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasTable('enseignant_statut_historiques')) {
+            return;
+        }
+        EnseignantStatutHistorique::create([
+            'enseignant_id' => $enseignant->id,
+            'ancien_statut' => $ancien,
+            'nouveau_statut' => $enseignant->statut ?: 'en_activite',
+            'date_statut' => $enseignant->date_statut?->toDateString() ?? now()->toDateString(),
+            'est_actif_avant' => $actifAvant,
+            'est_actif_apres' => (bool) $enseignant->est_actif,
+            'statut_enseignant_id' => $enseignant->statut_enseignant_id,
+            'ia_id' => $enseignant->ia_id,
+            'ief_id' => $enseignant->ief_id,
+            'origine' => $origine,
+            'modifie_par' => $userId,
+        ]);
+    }
+
+    /** Historique des statuts d'un enseignant, du plus récent au plus ancien. */
+    public function statutHistorique(Enseignant $enseignant): array
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasTable('enseignant_statut_historiques')) {
+            return [];
+        }
+
+        return $enseignant->statutHistoriques()->with('modifiePar')->get()->map->toApi()->all();
     }
 
     public function delete(Enseignant $enseignant): void
