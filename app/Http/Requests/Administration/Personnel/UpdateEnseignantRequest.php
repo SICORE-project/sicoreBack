@@ -127,7 +127,7 @@ class UpdateEnseignantRequest extends FormRequest
                 Rule::unique('users', 'email')->where(fn ($query) => $query->where(fn ($query) => $query
                     ->whereNull('enseignant_id')->orWhere('enseignant_id', '<>', (int) $this->route('id'))))],
             'adresse' => ['nullable', 'string', 'max:255'],
-            'cni' => ['sometimes', 'required', 'string', 'regex:/\A[0-9]{13,15}\z/', Rule::unique('enseignants', 'cni')->ignore($this->route('id'))],
+            'cni' => ['sometimes', 'required', 'string', 'regex:'.\App\Models\Personnel\Enseignant::CNI_REGEX, Rule::unique('enseignants', 'cni')->ignore($this->route('id'))],
             'diplome_id' => ['nullable', 'integer', 'exists:diplomes,id', function ($attribute, $value, $fail): void {
                 $diplome = Diplome::find($value);
                 if ($this->filled('categorie_id') && $diplome && (int) $diplome->categorie_id !== $this->integer('categorie_id')) {

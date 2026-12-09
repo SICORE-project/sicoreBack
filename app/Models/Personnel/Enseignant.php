@@ -31,6 +31,9 @@ class Enseignant extends Model
 
     use HasFactory, SoftDeletes;
 
+    /** N° de pièce d'identité : 13, 14 ou 15 chiffres (CNI, pièces à 14 chiffres…). */
+    public const CNI_REGEX = '/\A[0-9]{13,15}\z/';
+
     /** Limite la requête au périmètre (IA / IEF) de l'utilisateur. */
     public function scopeVisibleTo($query, ?User $user)
     {

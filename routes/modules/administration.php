@@ -378,6 +378,14 @@ Route::prefix('admin')->group(function () {
         Route::prefix('personnel/enseignants')->group(function () {
             Route::get('/submissions', [\App\Http\Controllers\Api\TeacherSubmissionController::class, 'index'])->middleware('role:super_admin');
             Route::post('/submissions/{id}/approve', [\App\Http\Controllers\Api\TeacherSubmissionController::class, 'approve'])->whereNumber('id')->middleware('role:super_admin');
+            Route::get('/submissions/{id}/documents', [\App\Http\Controllers\Api\Admin\Personnel\TeacherDocumentController::class, 'submissionIndex'])->whereNumber('id')->middleware('role:super_admin');
+            Route::get('/submissions/{id}/documents/{document}', [\App\Http\Controllers\Api\Admin\Personnel\TeacherDocumentController::class, 'submissionDownload'])->whereNumber(['id', 'document'])->middleware('role:super_admin');
+
+            // Pièces justificatives du dossier (chargées à l'enrôlement ou lors d'une mise à jour).
+            Route::get('/{id}/documents', [\App\Http\Controllers\Api\Admin\Personnel\TeacherDocumentController::class, 'index'])->whereNumber('id')->middleware('permission:enseignants.read');
+            Route::post('/{id}/documents', [\App\Http\Controllers\Api\Admin\Personnel\TeacherDocumentController::class, 'store'])->whereNumber('id')->middleware('permission:enseignants.create,enseignants.update');
+            Route::get('/{id}/documents/{document}', [\App\Http\Controllers\Api\Admin\Personnel\TeacherDocumentController::class, 'download'])->whereNumber(['id', 'document'])->middleware('permission:enseignants.read');
+            Route::delete('/{id}/documents/{document}', [\App\Http\Controllers\Api\Admin\Personnel\TeacherDocumentController::class, 'destroy'])->whereNumber(['id', 'document'])->middleware('permission:enseignants.update');
 
             Route::post('/check-identity', [EnseignantController::class, 'checkIdentity'])->middleware(['permission:enseignants.read', 'throttle:120,1']);
             Route::post('/import', [\App\Http\Controllers\Api\Admin\Personnel\TeacherImportController::class, 'store'])->middleware(['role:admin,super_admin,gestionnaire_ia', 'permission:enseignants.create']);

@@ -132,7 +132,7 @@ class StoreEnseignantRequest extends FormRequest
                 'max:255',
             ],
 
-            'cni' => ['required', 'string', 'regex:/\A[0-9]{13,15}\z/', Rule::unique('enseignants', 'cni')],
+            'cni' => ['required', 'string', 'regex:'.\App\Models\Personnel\Enseignant::CNI_REGEX, Rule::unique('enseignants', 'cni')],
             'diplome_id' => ['nullable', 'integer', 'exists:diplomes,id', function ($attribute, $value, $fail): void {
                 $diplome = Diplome::find($value);
                 if ($this->filled('categorie_id') && $diplome && (int) $diplome->categorie_id !== $this->integer('categorie_id')) {
