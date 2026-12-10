@@ -13,8 +13,8 @@ use Illuminate\Support\Str;
 class EtatSalaireCartons
 {
     /**
-     * @return array<int, array{numero: string, label: string}>
-     */
+     * @return array<int, array{numero: string, label: string, disponible: float}>
+     */ 
     public function forStatement(?PayrollPeriod $period, ?int $iaId, ?int $statutId): array
     {
         if (! $period || $iaId === null
@@ -41,7 +41,7 @@ class EtatSalaireCartons
             ->orderBy('v.numero_autorisation')
             ->orderBy('v.id')
             ->get([
-                'v.id', 'v.ief_id', 'v.corps_enseignant_id', 'v.numero_autorisation',
+                'v.id', 'v.ief_id', 'v.corps_enseignant_id', 'v.numero_autorisation', 'v.montant',
             ])
             ->map(function (object $v) use ($corpsStatut): object {
                 $v->statut_id = $corpsStatut->get((int) $v->corps_enseignant_id);
@@ -52,11 +52,27 @@ class EtatSalaireCartons
             ->filter(fn (object $v): bool => $v->statut_id !== null
                 && ($statutId === null || (int) $v->statut_id === $statutId));
 
-        // Un N° Carton par N° d'autorisation, affiché seul.
+        // Montant déjà engagé par ventilation (table engagements_credits du module
+        // Délégation, lue sans être modifiée).
+        $engaged = $ventilations->isNotEmpty() && Schema::hasTable('engagements_credits')
+            ? DB::table('engagements_credits')
+                ->whereIn('ventilation_credit_id', $ventilations->pluck('id'))
+                ->groupBy('ventilation_credit_id')
+                ->selectRaw('ventilation_credit_id, SUM(montant) as total')
+                ->pluck('total', 'ventilation_credit_id')
+            : collect();
+
+        // Un N° Carton par N° d'autorisation ; disponible = montant − déjà engagé,
+        // comme la colonne « Disponible » de la liste des ventilations.
         return $ventilations
-            ->pluck('numero_autorisation')
-            ->unique()
-            ->map(fn (string $numero): array => ['numero' => $numero, 'label' => $numero])
+            ->groupBy('numero_autorisation')
+            ->map(fn (Collection $group, string $numero): array => [
+                'numero' => $numero,
+                'label' => $numero,
+                'disponible' => round((float) $group->sum(
+                    fn (object $v): float => (float) $v->montant - (float) ($engaged[$v->id] ?? 0)
+                ), 2),
+            ])
             ->values()
             ->all();
     }
