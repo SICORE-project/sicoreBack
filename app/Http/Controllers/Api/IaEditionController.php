@@ -36,19 +36,31 @@ class IaEditionController extends Controller
     /** Première génération de l'État des salaires du mois par l'IA (ensuite : « Consulter »). */
     public function statementGenerated(Request $request): JsonResponse
     {
-        $data = $request->validate(['payroll_period_id' => ['required', 'integer', 'exists:payroll_periods,id']]);
+        $data = $request->validate([
+            'payroll_period_id' => ['required', 'integer', 'exists:payroll_periods,id'],
+            'statut_enseignant_id' => ['nullable', 'integer'],
+        ]);
+        $corps = PayrollEditionService::corpsOfStatus($data['statut_enseignant_id'] ?? null);
 
-        return response()->json(['data' => $this->edition->markStatementGenerated($request->user(), (int) $data['payroll_period_id'])]);
+        return response()->json(['data' => $this->edition->markStatementGenerated($request->user(), (int) $data['payroll_period_id'], $corps)]);
     }
 
     public function validateEdition(Request $request): JsonResponse
     {
-        $data = $request->validate(['payroll_period_id' => ['required', 'integer', 'exists:payroll_periods,id']]);
+        $data = $request->validate([
+            'payroll_period_id' => ['required', 'integer', 'exists:payroll_periods,id'],
+            // Corps à valider (filtre « Corps d'enseignant ») : contractuels et vacataires se valident séparément.
+            'statut_enseignant_id' => ['required', 'integer', 'exists:statuts_enseignant,id'],
+        ], ['statut_enseignant_id.required' => 'Choisissez le corps à valider (Contractuel ou Vacataire) dans le filtre « Corps d’enseignant ».']);
+        $corps = PayrollEditionService::corpsOfStatus($data['statut_enseignant_id']);
+        if ($corps === null) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['statut_enseignant_id' => 'Seuls les contractuels et les vacataires ont une Édition à valider.']);
+        }
         $key = trim((string) $request->header('Idempotency-Key')) ?: null;
-        $result = $this->edition->validate($request->user(), (int) $data['payroll_period_id'], $request, $key);
+        $result = $this->edition->validate($request->user(), (int) $data['payroll_period_id'], $corps, $request, $key);
 
         return response()->json([
-            'message' => 'Édition validée : '.$result['payslip_count'].' bulletin(s) recalculé(s). L’État des salaires de votre IA est disponible.',
+            'message' => 'Édition des '.mb_strtolower(PayrollEditionService::CORPS[$corps]).' validée : '.$result['payslip_count'].' bulletin(s) recalculé(s). L’État des salaires de ce corps est disponible pour votre IA.',
             'data' => $result,
         ]);
     }

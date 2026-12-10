@@ -63,7 +63,11 @@ class TeacherSubmissionController extends Controller
             }
             $bankId = data_get($payload, 'compte_bancaire.institut_financier_id');
             $payload['compte_bancaire']['institut_financier'] = $bankId ? DB::table('instituts_financieres')->find($bankId) : null;
-            return array_merge($submission->toArray(), ['payload' => $payload]);
+            $documents = \Illuminate\Support\Facades\Schema::hasTable('enseignant_documents')
+                ? app(\App\Services\Administration\Personnel\TeacherDocumentService::class)->forSubmission($submission->id)
+                : collect();
+
+            return array_merge($submission->toArray(), ['payload' => $payload, 'documents' => $documents]);
         });
         return response()->json(['data' => $page, 'stats' => $stats]);
     }

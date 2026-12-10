@@ -29,6 +29,7 @@ class TeacherSubmissionWorkflowTest extends TestCase
         DB::table('users')->insert([['id' => 1], ['id' => 2]]);
         DB::table('ias')->insert(['id' => 1]);
         (require database_path('migrations/2026_11_08_120000_create_teacher_submissions_table.php'))->up();
+        (require database_path('migrations/2026_12_09_100000_create_enseignant_documents_table.php'))->up();
         $scope = $this->createMock(IaScope::class);
         $scope->method('id')->willReturn(1);
         $this->app->instance(IaScope::class, $scope);
@@ -54,6 +55,9 @@ class TeacherSubmissionWorkflowTest extends TestCase
         $submission = $service->submit($this->user(), $this->data());
         self::assertSame('pending', $submission->status);
         $this->assertDatabaseCount('enseignants', 0);
+        // Pièce jointe au dossier soumis : elle passe à l'enseignant à la validation DAGE.
+        DB::table('enseignant_documents')->insert(['teacher_submission_id' => $submission->id, 'type' => 'cni',
+            'nom_original' => 'cni.pdf', 'chemin' => 'enseignants/soumissions/1/documents/cni.pdf']);
         $creator = $this->createMock(EnseignantService::class);
         $creator->expects(self::once())->method('create')->willReturnCallback(function ($data, $id) {
             self::assertSame(1, $id);
@@ -66,6 +70,7 @@ class TeacherSubmissionWorkflowTest extends TestCase
         self::assertSame(2, (int) $approved->approved_by);
         self::assertSame(8, (int) $approved->enseignant_id);
         self::assertNotNull($approved->approved_at);
+        self::assertSame(8, (int) DB::table('enseignant_documents')->value('enseignant_id'));
         $service->approve($this->user(true), $submission->id);
         $this->assertDatabaseCount('enseignants', 1);
     }

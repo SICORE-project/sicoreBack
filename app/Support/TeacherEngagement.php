@@ -84,6 +84,32 @@ class TeacherEngagement
         return $counts;
     }
 
+    /**
+     * Type d'un enseignant à partir de son statut (et, à défaut, de type_engagement) :
+     * même règle que filter() et counts().
+     */
+    public static function typeFor(?int $statusId, ?string $engagement): ?string
+    {
+        if (! self::usesStatus() || $statusId === null) {
+            return $engagement ?: null;
+        }
+        $types = self::statusTypes();
+
+        return array_key_exists($statusId, $types) ? ($types[$statusId] ?? $engagement) : null;
+    }
+
+    /** Type correspondant à un statut (filtre « Corps d'enseignant ») : contractuel, vacataire, fonctionnaire ou null. */
+    public static function typeOfStatus(?int $statusId): ?string
+    {
+        return $statusId !== null && self::usesStatus() ? (self::statusTypes()[$statusId] ?? null) : null;
+    }
+
+    /** @return array<int, int> statuts correspondant à un type (ex. tous les statuts « vacataire »). */
+    public static function statusIdsOf(string $type): array
+    {
+        return self::usesStatus() ? array_keys(array_filter(self::statusTypes(), fn (?string $t): bool => $t === $type)) : [];
+    }
+
     /** Sans table des statuts (base incomplète), on garde l'ancien comptage par type_engagement. */
     private static function usesStatus(): bool
     {

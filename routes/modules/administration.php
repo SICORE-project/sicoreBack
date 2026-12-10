@@ -269,10 +269,6 @@ Route::prefix('admin')->group(function () {
 
     Route::prefix('users')->group(function () {
         Route::get('/filter-options', [UserController::class, 'filterOptions'])->middleware('permission:administration.users.read');
-        Route::get('/teacher-candidates', [\App\Http\Controllers\Api\TeacherAccountController::class, 'teachers'])
-            ->middleware('permission:administration.users.create');
-        Route::post('/teacher-accounts', [\App\Http\Controllers\Api\TeacherAccountController::class, 'store'])
-            ->middleware('permission:administration.users.create');
         Route::post('/{user}/teacher-invitation', [\App\Http\Controllers\Api\TeacherAccountController::class, 'resend'])
             ->whereNumber('user')->middleware(['permission:administration.users.create', 'throttle:5,1']);
 
@@ -380,8 +376,19 @@ Route::prefix('admin')->group(function () {
             ->middleware('permission:administration.users.read');
 
         Route::prefix('personnel/enseignants')->group(function () {
-            Route::get('/submissions', [\App\Http\Controllers\Api\TeacherSubmissionController::class, 'index'])->middleware('permission:enseignants.validate');
-            Route::post('/submissions/{id}/approve', [\App\Http\Controllers\Api\TeacherSubmissionController::class, 'approve'])->whereNumber('id')->middleware('permission:enseignants.validate');
+            Route::get('/submissions', [\App\Http\Controllers\Api\TeacherSubmissionController::class, 'index'])->middleware('role:super_admin');
+            Route::post('/submissions/{id}/approve', [\App\Http\Controllers\Api\TeacherSubmissionController::class, 'approve'])->whereNumber('id')->middleware('role:super_admin');
+            Route::get('/submissions/{id}/documents', [\App\Http\Controllers\Api\Admin\Personnel\TeacherDocumentController::class, 'submissionIndex'])->whereNumber('id')->middleware('role:super_admin');
+            Route::get('/submissions/{id}/documents/{document}', [\App\Http\Controllers\Api\Admin\Personnel\TeacherDocumentController::class, 'submissionDownload'])->whereNumber(['id', 'document'])->middleware('role:super_admin');
+
+            // Pièces justificatives du dossier (chargées à l'enrôlement ou lors d'une mise à jour).
+            Route::get('/alertes-retraite', [\App\Http\Controllers\Api\Admin\Personnel\TeacherRetirementController::class, 'index'])->middleware('permission:enseignants.read');
+            Route::post('/{id}/retraite', [\App\Http\Controllers\Api\Admin\Personnel\TeacherRetirementController::class, 'declare'])->whereNumber('id')->middleware('permission:enseignants.update');
+            Route::get('/{id}/statuts', [\App\Http\Controllers\Api\Admin\Personnel\TeacherStatusHistoryController::class, 'index'])->whereNumber('id')->middleware('permission:enseignants.read');
+            Route::get('/{id}/documents', [\App\Http\Controllers\Api\Admin\Personnel\TeacherDocumentController::class, 'index'])->whereNumber('id')->middleware('permission:enseignants.read');
+            Route::post('/{id}/documents', [\App\Http\Controllers\Api\Admin\Personnel\TeacherDocumentController::class, 'store'])->whereNumber('id')->middleware('permission:enseignants.create,enseignants.update');
+            Route::get('/{id}/documents/{document}', [\App\Http\Controllers\Api\Admin\Personnel\TeacherDocumentController::class, 'download'])->whereNumber(['id', 'document'])->middleware('permission:enseignants.read');
+            Route::delete('/{id}/documents/{document}', [\App\Http\Controllers\Api\Admin\Personnel\TeacherDocumentController::class, 'destroy'])->whereNumber(['id', 'document'])->middleware('permission:enseignants.update');
 
             Route::post('/check-identity', [EnseignantController::class, 'checkIdentity'])->middleware(['permission:enseignants.read', 'throttle:120,1']);
             Route::post('/import', [\App\Http\Controllers\Api\Admin\Personnel\TeacherImportController::class, 'store'])->middleware(['role:admin,super_admin,gestionnaire_ia', 'permission:enseignants.create']);

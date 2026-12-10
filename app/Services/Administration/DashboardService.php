@@ -91,7 +91,6 @@ class DashboardService
                 if ($role !== 'super_admin') $data['cards'][] = $this->card('Profils actifs', Role::where('est_actif', true)->count(), 'fa-id-badge', group: 'Administration');
                 $data['actions'][] = $this->action('Consulter les profils', 'utilisateurs.profils-roles', 'fa-id-badge');
             }
-            if ($can('administration.users.create')) $data['actions'][] = $this->action('Créer un compte enseignant', 'utilisateurs.teacher.create', 'fa-user-plus');
         }
         if ($can('enseignants.read') && ! in_array($role, ['gestionnaire_paie', 'gestionnaire_budget', 'auditeur'], true)) {
             $data['cards'][] = $this->card('Total des enseignants', (clone $teachers)->count(), 'fa-chalkboard-user', group: 'Personnel');
@@ -102,7 +101,20 @@ class DashboardService
                 $data['cards'][] = $this->card('Vacataires', $engagements['vacataire'], 'fa-user-clock', group: 'Personnel');
             } else {
                 $data['cards'][] = $this->card('Enseignants en activité', (clone $teachers)->where('statut', 'en_activite')->count(), 'fa-user-check', group: 'Personnel');
+                $situations = (clone $teachers)->whereIn('statut', ['decede', 'abandon', 'retraite', 'integre'])
+                    ->groupBy('statut')->selectRaw('statut, COUNT(*) as total')->pluck('total', 'statut');
+                $data['cards'][] = $this->card('Décédés', (int) ($situations['decede'] ?? 0), 'fa-cross', group: 'Personnel');
+                $data['cards'][] = $this->card('Abandons', (int) ($situations['abandon'] ?? 0), 'fa-person-walking-arrow-right', group: 'Personnel');
+                $data['cards'][] = $this->card('Retraités', (int) ($situations['retraite'] ?? 0), 'fa-person-cane', group: 'Personnel');
+                $data['cards'][] = $this->card('Intégrés (mis en solde)', (int) ($situations['integre'] ?? 0), 'fa-user-tie', group: 'Personnel');
             }
+            // Alerte retraite (60 ans) : un mois avant la date, jusqu'à la déclaration de la retraite.
+            $retraites = \App\Support\TeacherRetirement::scope(clone $teachers)->count();
+            if ($role !== 'super_admin') {
+                // Super admin : grille de 4 cartes conservée ; l'alerte passe par l'avis ci-dessous et le bandeau.
+                $data['cards'][] = $this->card('Départs à la retraite', $retraites, 'fa-hourglass-half', group: 'Personnel');
+            }
+            if ($retraites) $data['notices'][] = "$retraites enseignant(s) atteignent 60 ans d’ici un mois ou les ont dépassés sans être déclarés retraités.";
             $withoutEmail = (clone $teachers)->where(fn ($q) => $q->whereNull('email')->orWhere('email', ''))->count();
             if ($withoutEmail) $data['notices'][] = "$withoutEmail enseignant(s) sans adresse e-mail. Coordonnées à compléter.";
             $data['actions'][] = $this->action('Consulter les enseignants', 'enseignants.index', 'fa-chalkboard-user');

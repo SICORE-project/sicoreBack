@@ -38,11 +38,12 @@ class TeacherSubmissionService
             Validator::make($data, [
                 'cni' => [Rule::unique('enseignants', 'cni')],
                 'matricule' => [Rule::unique('enseignants', 'matricule')],
-                'email' => ['nullable', Rule::unique('enseignants', 'email')],
+                'email' => ['nullable', Rule::unique('enseignants', 'email'), Rule::unique('users', 'email')],
                 'indice' => ['nullable', Rule::unique('enseignants', 'indice')],
                 'compte_bancaire.rib' => [Rule::unique('comptes_bancaires_enseignants', 'rib')],
             ], ['unique' => 'Cette valeur est déjà utilisée. Le dossier ne peut pas être validé.'])->validate();
             $teacher = app(EnseignantService::class)->create($data, $submission->submitted_by);
+            app(TeacherDocumentService::class)->attachSubmissionToTeacher($submission->id, $teacher->id);
             $submission->update(['status' => 'approved', 'approved_by' => $user->id,
                 'approved_at' => now(), 'enseignant_id' => $teacher->id]);
             return $submission->refresh();
