@@ -74,9 +74,11 @@ class PayrollPageController extends Controller
         $page['scope_label'] = DB::table('ias')->where('id', $iaId)->value('libelle');
         $page['notice'] = 'Périmètre : '.$page['scope_label'].'. '.$page['notice'];
     
+        // Export et actions de paie autorisées au gestionnaire IA (voir IaAccess::PAYROLL_ACTIONS).
         $page['actions'] = collect($page['actions'])->filter(
             fn ($action) => ($action['code'] ?? '') === 'export'
-                && $user->hasPermission('paie.bulletins.export')
+                ? $user->hasPermission('paie.bulletins.export')
+                : \App\Http\Middleware\IaAccess::allowsPayrollAction($user, (string) ($action['code'] ?? ''))
         )->values()->all();
     
         $page['report_catalog'] = collect($page['report_catalog'])->filter(
@@ -88,11 +90,12 @@ class PayrollPageController extends Controller
             $page['stats'][0]['value'] = count($page['report_catalog']);
         }
     
-        $page['rows'] = collect($page['rows'])->map(fn ($row) => collect($row)->map(function ($cell) {
+        $page['rows'] = collect($page['rows'])->map(fn ($row) => collect($row)->map(function ($cell) use ($user) {
             if (is_array($cell) && isset($cell['actions'])) {
                 $cell['actions'] = array_values(array_filter(
                     $cell['actions'],
                     fn ($action) => $action['code'] === 'view-payslip'
+                        || \App\Http\Middleware\IaAccess::allowsPayrollAction($user, (string) $action['code'])
                 ));
             }
             return $cell;
