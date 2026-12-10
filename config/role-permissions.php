@@ -48,6 +48,9 @@ return [
             'paie.edition-delegation.read',
             'paie.edition-engagement.read',
             'paie.projection.read',
+            // Cotisations sociales : réservées à l'administration centrale.
+        'paie.cotisations.read',
+        'paie.cotisations.update',
         ],
         'permissions' => array_merge($referentiels, [
             'parametrage.ia.read', 'parametrage.ief.read', 'parametrage.ief.manage',
