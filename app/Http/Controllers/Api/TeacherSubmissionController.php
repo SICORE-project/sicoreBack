@@ -42,7 +42,7 @@ class TeacherSubmissionController extends Controller
     {
         $query = TeacherSubmission::query();
         if ($request->user()->hasRole('gestionnaire_ia')) $query->where('teacher_submissions.ia_id', $scope->id($request->user()));
-        else abort_unless($request->user()->hasRole('super_admin'), 403);
+        else abort_unless($request->user()->hasRole('super_admin') || $request->user()->hasPermission('enseignants.validate'), 403);
         // Statistiques sur tous les dossiers du périmètre, avant le filtre d'affichage.
         $stats = [
             'total' => (clone $query)->count(),

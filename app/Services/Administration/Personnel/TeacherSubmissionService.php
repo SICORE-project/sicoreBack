@@ -29,7 +29,7 @@ class TeacherSubmissionService
 
     public function approve(User $user, int $id): TeacherSubmission
     {
-        abort_unless($user->hasRole('super_admin'), 403);
+        abort_unless($user->hasRole('super_admin') || $user->hasPermission('enseignants.validate'), 403);
         return DB::transaction(function () use ($user, $id) {
             $submission = TeacherSubmission::query()->lockForUpdate()->findOrFail($id);
             if ($submission->status === 'approved') return $submission;

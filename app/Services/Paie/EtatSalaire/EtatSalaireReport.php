@@ -318,6 +318,12 @@ trait EtatSalaireReport
                     ? 'Le Directeur de l’Administration générale et de l’Équipement (DAGE)'
                     : 'Le responsable habilité de la paie',
                 'generated_at' => now()->format('d/m/Y à H:i'),
+                // N° Carton proposés à l'IA (lecture seule des ventilations).
+                'cartons' => app(EtatSalaireCartons::class)->forStatement(
+                    $period,
+                    filled($criteria['ia_id'] ?? null) ? (int) $criteria['ia_id'] : $this->iaScopeId,
+                    filled($criteria['statut_enseignant_id'] ?? null) ? (int) $criteria['statut_enseignant_id'] : null
+                ),
             ],
         ];
     }
@@ -374,8 +380,6 @@ trait EtatSalaireReport
             ['key' => 'account', 'label' => 'N° compte'],
             ['key' => 'parts', 'label' => 'Parts'],
             ['key' => 'bank', 'label' => 'Banque'],
-            ['key' => 'payment_place', 'label' => 'Lieu de paiement'],
-            ['key' => 'payment_status_label', 'label' => 'Paiement'],
         ];
 
         if ($withSignature) {

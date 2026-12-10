@@ -12,7 +12,7 @@ class SyncPermissions extends Command
 {
     protected $signature = 'permissions:sync';
 
-    protected $description = 'Crée/met à jour les permissions, les attribue aux profils de base (config/role-permissions.php) et signale celles utilisées par les routes mais non déclarées';
+    protected $description = 'Crée/met à jour les permissions, synchronise celles des profils de base (config/role-permissions.php) et signale celles utilisées par les routes mais non déclarées';
 
     public function handle(): int
     {
@@ -25,8 +25,15 @@ class SyncPermissions extends Command
         }
         $this->info("Permissions synchronisées : {$created} créée(s), {$updated} mise(s) à jour, {$declared->count()} au total.");
 
-        foreach ($this->assignDefaults($declared) as $role => $added) {
-            $this->line("  {$role} : {$added} permission(s) ajoutée(s)");
+        $result = $this->assignDefaults($declared);
+
+        foreach ($result['added'] as $role => $added) {
+            $removed = $result['removed'][$role] ?? 0;
+            $line = "  {$role} : {$added} permission(s) ajoutée(s)";
+            if ($removed > 0) {
+                $line .= ", {$removed} retirée(s)";
+            }
+            $this->line($line);
         }
 
         // Permissions exigées par les routes (permission:a,b) mais absentes de la config
@@ -45,9 +52,10 @@ class SyncPermissions extends Command
     }
 
     /**
-     * Ajoute aux profils de base leurs permissions par défaut, sans rien retirer.
+     * Synchronise les permissions des profils de base avec leur configuration.
+     * Les permissions non listées (groupes + permissions - sauf) sont retirées.
      *
-     * @return array<string, int> nombre de permissions ajoutées, par profil
+     * @return array{added: array<string,int>, removed: array<string,int>}
      */
     private function assignDefaults(Collection $declared): array
     {
@@ -60,6 +68,7 @@ class SyncPermissions extends Command
             ->map(fn (Collection $rows) => $rows->pluck(1)->all());
 
         $added = [];
+        $removed = [];
 
         foreach (config('role-permissions', []) as $slug => $definition) {
             $role = Role::whereIn('slug', array_merge([$slug], $definition['alias'] ?? []))->first();
@@ -79,11 +88,12 @@ class SyncPermissions extends Command
                 ->pluck('id')
                 ->all();
 
-            $before = $role->permissions()->count();
-            $role->permissions()->syncWithoutDetaching($ids);
-            $added[$role->slug] = $role->permissions()->count() - $before;
+            $changes = $role->permissions()->sync($ids);
+
+            $added[$role->slug]   = count($changes['attached']);
+            $removed[$role->slug] = count($changes['detached']);
         }
 
-        return $added;
+        return ['added' => $added, 'removed' => $removed];
     }
 }

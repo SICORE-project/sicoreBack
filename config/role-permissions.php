@@ -20,19 +20,43 @@ $referentiels = [
 return [
     'super_admin' => ['tout' => true],
 
+    // Administrateur = agent de la DAGE : tout, sauf la partie technique réservée au super administrateur.
+    // La suppression d'un compte super administrateur reste bloquée par RoleSystemeReserve.
     'admin' => [
         'alias' => ['administrateur'],
-        'groupes' => ['administration', 'parametrage', 'personnel', 'indemnites', 'paie'],
+        'groupes' => ['administration', 'parametrage', 'personnel', 'indemnites', 'paie', 'recruitment'],
+        'sauf' => [
+            // Technique : réservé au super administrateur.
+            'administration.permissions.read',
+            'administration.permissions.manage',
+            'administration.roles.manage',
+            'systeme.import',
+            // Espace personnel de l'enseignant.
+            'paie.mes_bulletins.read',
+        ],
     ],
 
     // Enseignants, IEF et paie de son IA
     'gestionnaire_ia' => [
         'groupes' => ['paie'],
-        'sauf' => ['paie.mes_bulletins.read'],
+        'sauf' => [
+            'paie.mes_bulletins.read',
+            // Délégations de crédits : réservées à l'administration centrale.
+            'paie.delegation-credits.read',
+            'paie.delegation-credits.update',
+            'paie.edition-delegation.read',
+            'paie.edition-engagement.read',
+            'paie.projection.read',
+            // Cotisations sociales : réservées à l'administration centrale.
+        'paie.cotisations.read',
+        'paie.cotisations.update',
+        ],
         'permissions' => array_merge($referentiels, [
             'parametrage.ia.read', 'parametrage.ief.read', 'parametrage.ief.manage',
-            'enseignants.read', 'enseignants.create', 'enseignants.update', 'enseignants.validate',
+            // Les enseignants créés par l'IA sont soumis à la DAGE, qui les valide.
+            'enseignants.read', 'enseignants.create', 'enseignants.update',
             'enseignants.search', 'enseignants.export', 'enseignants.comptes_bancaires.manage',
+            'recruitment.read', 'recruitment.service',
         ]),
     ],
 
