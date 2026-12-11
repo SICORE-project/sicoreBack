@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\VentilationCredit;
+use App\Support\TeacherEngagement;
 use App\Models\EngagementCredit;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -65,12 +66,15 @@ class DelegationCreditConsumptionService
  */
 public function recupererMontants(
     int $periodId,
-    int $iaId
+    int $iaId,
+    string $corps
 ): array {
 
+    $this->corpsId($corps);
     $validation = DB::table('payroll_edition_validations')
         ->where('payroll_period_id', $periodId)
         ->where('ia_id', $iaId)
+        ->where('corps', $corps)
         ->whereNotNull('validated_at')
         ->whereNotNull('statement_generated_at')
         ->first();
@@ -85,6 +89,9 @@ public function recupererMontants(
     $bulletins = DB::table('payroll_payslips')
         ->where('payroll_period_id', $periodId)
         ->where('ia_id', $iaId)
+        ->whereIn('enseignant_id', TeacherEngagement::filter(
+            DB::table('enseignants')->select('enseignants.id'), $corps
+        ))
         ->select(
             'id',
             'ia_id',
@@ -149,8 +156,10 @@ public function recupererMontants(
 
         // Les fonctionnaires ne sont pas concernés
         // par ces ventilations de salaires.
-        if ($type === 'fonctionnaire') {
-            continue;
+        if ($type !== $corps) {
+            throw ValidationException::withMessages([
+                'engagement' => 'Corps historique incompatible pour le bulletin ' . $bulletin->id,
+            ]);
         }
 
         if (!in_array(
@@ -511,12 +520,14 @@ public function ventilationsEligibles(
 public function enregistrerEngagement(
     int $periodId,
     int $iaId,
+    string $corps,
     ?string $imputationBudgetaire = null
 ): array {
 
     return DB::transaction(function () use (
         $periodId,
         $iaId,
+        $corps,
         $imputationBudgetaire
     ) {
 
@@ -534,6 +545,7 @@ public function enregistrerEngagement(
         )
             ->where('payroll_period_id', $periodId)
             ->where('ia_id', $iaId)
+            ->where('corps', $corps)
             ->whereNotNull('validated_at')
             ->whereNotNull('statement_generated_at')
             ->lockForUpdate()
@@ -562,6 +574,8 @@ public function enregistrerEngagement(
         $ventilationsVerrouillees =
             VentilationCredit::query()
                 ->where('ia_id', $iaId)
+                ->where('corps_enseignant_id', $this->corpsId($corps))
+                ->where('type_ventilation', 'salaire')
                 ->orderBy('id')
                 ->lockForUpdate()
                 ->get()
@@ -626,7 +640,8 @@ public function enregistrerEngagement(
 
         $besoins = $this->recupererMontants(
             $periodId,
-            $iaId
+            $iaId,
+        $corps
         );
 
         if (empty($besoins)) {
@@ -757,6 +772,10 @@ public function repartirBesoins(
             $reste,
             2
         );
+
+        if (bccomp($reste, '0', 2) === 0) {
+            continue;
+        }
 
         $imputation = $imputationBudgetaire
         ?? $this->resoudreImputation(
@@ -1070,12 +1089,14 @@ public function resoudreImputation(
  */
 public function controlerEngagement(
     int $periodId,
-    int $iaId
+    int $iaId,
+    string $corps
 ): array {
 
     $besoins = $this->recupererMontants(
         $periodId,
-        $iaId
+        $iaId,
+        $corps
     );
 
     $montantActuel = '0.00';
@@ -1101,6 +1122,8 @@ public function controlerEngagement(
             $periodId
         )
         ->where('vc.ia_id', $iaId)
+        ->where('vc.corps_enseignant_id', $this->corpsId($corps))
+        ->where('vc.type_ventilation', 'salaire')
         ->select('engagements_credits.*')
         ->get();
 
@@ -1175,14 +1198,16 @@ public function controlerEngagement(
  */
 public function preparerRegularisation(
     int $periodId,
-    int $iaId
+    int $iaId,
+    string $corps
 ): array {
 
     // 1. Récupérer les besoins actuels de paie.
 
     $besoins = $this->recupererMontants(
         $periodId,
-        $iaId
+        $iaId,
+        $corps
     );
 
     // 2. Récupérer les anciens engagements.
@@ -1199,6 +1224,8 @@ public function preparerRegularisation(
             $periodId
         )
         ->where('vc.ia_id', $iaId)
+        ->where('vc.corps_enseignant_id', $this->corpsId($corps))
+        ->where('vc.type_ventilation', 'salaire')
         ->select('engagements_credits.*')
         ->get()
         ->keyBy('ventilation_credit_id');
@@ -1334,12 +1361,14 @@ public function preparerRegularisation(
  */
 public function regulariserEngagement(
     int $periodId,
-    int $iaId
+    int $iaId,
+    string $corps
 ): array {
 
     return DB::transaction(function () use (
         $periodId,
-        $iaId
+        $iaId,
+        $corps
     ) {
 
         // 1. Verrouiller la période de paie.
@@ -1356,6 +1385,7 @@ public function regulariserEngagement(
         )
             ->where('payroll_period_id', $periodId)
             ->where('ia_id', $iaId)
+            ->where('corps', $corps)
             ->whereNotNull('validated_at')
             ->whereNotNull('statement_generated_at')
             ->lockForUpdate()
@@ -1382,6 +1412,8 @@ public function regulariserEngagement(
 
         $ventilations = VentilationCredit::query()
             ->where('ia_id', $iaId)
+            ->where('corps_enseignant_id', $this->corpsId($corps))
+            ->where('type_ventilation', 'salaire')
             ->orderBy('id')
             ->lockForUpdate()
             ->get()
@@ -1420,7 +1452,8 @@ public function regulariserEngagement(
 
         $plan = $this->preparerRegularisation(
             $periodId,
-            $iaId
+            $iaId,
+        $corps
         );
 
         $operations = collect($plan['operations'])
@@ -1556,4 +1589,17 @@ public function regulariserEngagement(
 
     }, 3);
 }
+    public function corpsId(string $corps): int
+    {
+        $code = match ($corps) {
+            'contractuel' => 'PC',
+            'vacataire' => 'VAC',
+            default => throw ValidationException::withMessages(['corps' => 'Corps non reconnu.']),
+        };
+        $ids = DB::table('corps_enseignant')->where('code', $code)->pluck('id');
+        if ($ids->count() !== 1) {
+            throw ValidationException::withMessages(['corps' => 'Corps budgétaire introuvable ou ambigu.']);
+        }
+        return (int) $ids->first();
+    }
 }

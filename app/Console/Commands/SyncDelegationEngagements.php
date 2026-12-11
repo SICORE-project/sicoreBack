@@ -13,6 +13,7 @@ class SyncDelegationEngagements extends Command
     protected $signature = 'delegations:sync-engagements
                             {--period= : Identifiant de la période}
                             {--ia= : Identifiant de l’IA}
+                            {--corps= : contractuel ou vacataire}
                             {--apply : Enregistrer les nouveaux engagements}';
 
     protected $description =
@@ -23,6 +24,11 @@ class SyncDelegationEngagements extends Command
     ): int {
 
         $apply = (bool) $this->option('apply');
+        $corpsFiltre = $this->option('corps');
+        if ($corpsFiltre !== null && !in_array($corpsFiltre, ['contractuel', 'vacataire'], true)) {
+            $this->error('Corps invalide.');
+            return self::FAILURE;
+        }
 
         $this->info(
             '===== ENGAGEMENTS DES DELEGATIONS DE CREDITS ====='
@@ -50,6 +56,7 @@ class SyncDelegationEngagements extends Command
             ->select(
                 'v.payroll_period_id',
                 'v.ia_id',
+                'v.corps',
                 'v.total_net',
                 'p.label as periode',
                 'p.start_date',
@@ -70,9 +77,14 @@ class SyncDelegationEngagements extends Command
             );
         }
 
+        if ($corpsFiltre !== null) {
+            $query->where('v.corps', $corpsFiltre);
+        }
+
         $validations = $query
             ->orderBy('p.start_date')
             ->orderBy('v.ia_id')
+            ->orderBy('v.corps')
             ->get();
 
         if ($validations->isEmpty()) {
@@ -104,10 +116,12 @@ class SyncDelegationEngagements extends Command
 
             $periodId = (int) $validation->payroll_period_id;
             $iaId = (int) $validation->ia_id;
+            $corps = (string) $validation->corps;
 
             $perimetre = implode(':', [
                 $validation->annee_academique_id,
                 $iaId,
+                $corps,
             ]);
 
             $montantDemande = '0.00';
@@ -121,6 +135,7 @@ class SyncDelegationEngagements extends Command
                     $lignes[] = [
                         $validation->periode,
                         $iaId,
+                        $corps,
                         '-',
                         '-',
                         '-',
@@ -138,7 +153,8 @@ class SyncDelegationEngagements extends Command
 
                 $besoins = $service->recupererMontants(
                     $periodId,
-                    $iaId
+                    $iaId,
+                    $corps
                 );
 
                 foreach ($besoins as $besoin) {
@@ -172,7 +188,9 @@ class SyncDelegationEngagements extends Command
                     ->where(
                         'vc.ia_id',
                         $iaId
-                    );
+                    )
+                    ->where('vc.corps_enseignant_id', $service->corpsId($corps))
+                    ->where('vc.type_ventilation', 'salaire');
 
                 $dejaEngage = (clone $engagements)->exists();
 
@@ -204,6 +222,7 @@ class SyncDelegationEngagements extends Command
                         $lignes[] = [
                             $validation->periode,
                             $iaId,
+                        $corps,
                             $montantDemande,
                             $montantEngage,
                             '0.00',
@@ -219,6 +238,7 @@ class SyncDelegationEngagements extends Command
                         $lignes[] = [
                             $validation->periode,
                             $iaId,
+                        $corps,
                             $montantDemande,
                             $montantEngage,
                             $difference,
@@ -255,6 +275,7 @@ class SyncDelegationEngagements extends Command
                     $lignes[] = [
                         $validation->periode,
                         $iaId,
+                        $corps,
                         '0.00',
                         '0.00',
                         '0.00',
@@ -284,6 +305,7 @@ class SyncDelegationEngagements extends Command
                     $lignes[] = [
                         $validation->periode,
                         $iaId,
+                        $corps,
                         $simulation['montant_demande'],
                         $simulation['montant_couvert'],
                         $simulation['montant_non_couvert'],
@@ -303,7 +325,8 @@ class SyncDelegationEngagements extends Command
 
                     $resultat = $service->enregistrerEngagement(
                         $periodId,
-                        $iaId
+                        $iaId,
+                    $corps
                     );
 
                     $enregistres++;
@@ -311,6 +334,7 @@ class SyncDelegationEngagements extends Command
                     $lignes[] = [
                         $validation->periode,
                         $iaId,
+                        $corps,
                         $montantDemande,
                         $resultat['montant_engage'],
                         '0.00',
@@ -324,6 +348,7 @@ class SyncDelegationEngagements extends Command
                     $lignes[] = [
                         $validation->periode,
                         $iaId,
+                        $corps,
                         $simulation['montant_demande'],
                         $simulation['montant_couvert'],
                         $simulation['montant_non_couvert'],
@@ -340,6 +365,7 @@ class SyncDelegationEngagements extends Command
                 $lignes[] = [
                     $validation->periode,
                     $iaId,
+                        $corps,
                     $montantDemande,
                     '-',
                     '-',
@@ -363,6 +389,7 @@ class SyncDelegationEngagements extends Command
                 $lignes[] = [
                     $validation->periode,
                     $iaId,
+                        $corps,
                     $montantDemande,
                     '-',
                     '-',
@@ -388,6 +415,7 @@ class SyncDelegationEngagements extends Command
             [
                 'Période',
                 'IA',
+                'Corps',
                 'Montant demandé',
                 'Montant couvert / engagé',
                 'Écart / Non couvert',
