@@ -90,7 +90,7 @@ class UpdateEnseignantRequest extends FormRequest
         $this->merge([
             'nombre_femmes' => $marie ? ($this->input('nombre_femmes') ?? 0) : 0,
             'conjoint_travaille' => $conjointTravaille,
-            'nombre_parts_fiscales' => min(5, ($this->input('situation_matrimoniale') === 'celibataire' ? 1 : 2) + ($enfants * .5)),
+            'nombre_parts_fiscales' => $this->teacherTaxParts($this->input('situation_matrimoniale') === 'celibataire', $enfants, $conjointTravaille),
             'salaire_brut' => $this->corpsEstVacataire() ? 150000 : ($diplome && (($categorieId && (int) $diplome->categorie_id === $categorieId) || (!$categorieId && !$this->corpsEstContractuel())) ? $diplome->salaire_brut : null),
         ]);
         $this->clearInapplicableTeacherFields();
@@ -123,9 +123,11 @@ class UpdateEnseignantRequest extends FormRequest
             'lieu_naissance' => ['nullable', 'string', 'max:100'],
             'genre' => ['nullable', Rule::in(['M', 'F', 'masculin', 'feminin'])],
             'telephone' => ['sometimes', 'required', 'string', 'max:20', "regex:/\A\+?[0-9][0-9 ()-]*\z/"],
-            'email' => ['nullable', 'email', 'max:100', Rule::unique('enseignants', 'email')->ignore($this->route('id'))],
+            'email' => ['nullable', 'email', 'max:100', Rule::unique('enseignants', 'email')->ignore($this->route('id')),
+                Rule::unique('users', 'email')->where(fn ($query) => $query->where(fn ($query) => $query
+                    ->whereNull('enseignant_id')->orWhere('enseignant_id', '<>', (int) $this->route('id'))))],
             'adresse' => ['nullable', 'string', 'max:255'],
-            'cni' => ['sometimes', 'required', 'string', 'regex:/\A[0-9]{13,15}\z/', Rule::unique('enseignants', 'cni')->ignore($this->route('id'))],
+            'cni' => ['sometimes', 'required', 'string', 'regex:'.\App\Models\Personnel\Enseignant::CNI_REGEX, Rule::unique('enseignants', 'cni')->ignore($this->route('id'))],
             'diplome_id' => ['nullable', 'integer', 'exists:diplomes,id', function ($attribute, $value, $fail): void {
                 $diplome = Diplome::find($value);
                 if ($this->filled('categorie_id') && $diplome && (int) $diplome->categorie_id !== $this->integer('categorie_id')) {
@@ -145,10 +147,10 @@ class UpdateEnseignantRequest extends FormRequest
             'compte_bancaire' => ['required', 'array'],
             'compte_bancaire.institut_financier_id' => ['nullable', 'integer', 'exists:instituts_financieres,id'],
             'compte_bancaire.code_banque' => ['required', 'string', 'size:5', 'regex:/\ASN[0-9]{3}\z/'],
-            'compte_bancaire.code_guichet' => ['required', 'string', 'size:5', 'regex:/\A[0-9]{5}\z/'],
-            'compte_bancaire.numero_compte' => ['required', 'string', 'size:12', 'regex:/\A[0-9]{12}\z/'],
+            'compte_bancaire.code_guichet' => ['required', 'string', 'size:5', 'regex:/\A[0-9]{5}\z/', \App\Support\TeacherRib::keyRule($this->input('compte_bancaire'), 'code_guichet')],
+            'compte_bancaire.numero_compte' => ['required', 'string', 'size:12', 'regex:/\A[0-9]{12}\z/', \App\Support\TeacherRib::keyRule($this->input('compte_bancaire'), 'numero_compte')],
             'compte_bancaire.rib' => ['required', 'string', 'size:24', $ribRule],
-            'compte_bancaire.cle_rib' => ['required', 'string', 'size:2', "regex:/\A[0-9]+\z/"],
+            'compte_bancaire.cle_rib' => ['required', 'string', 'size:2', "regex:/\A[0-9]+\z/", \App\Support\TeacherRib::keyRule($this->input('compte_bancaire'))],
             'compte_bancaire.iban' => ['nullable', 'string', 'max:34'],
             'compte_bancaire.bic' => ['nullable', 'string', 'max:11'],
             'compte_bancaire.titulaire_compte' => ['nullable', 'string', 'max:100'],
@@ -174,6 +176,7 @@ class UpdateEnseignantRequest extends FormRequest
             'discipline_id' => ['nullable', 'integer', 'exists:disciplines,id'],
             'statut_enseignant_id' => ['required', 'integer', 'exists:statuts_enseignant,id'],
             'statut' => ['nullable', Rule::in(['en_activite', 'retraite', 'suspension_provisoire', 'abandon', 'decede', 'integre', 'radie', 'cessation_paiement'])],
+            'date_statut' => ['nullable', 'date', 'before_or_equal:today'],
             'est_actif' => ['sometimes', 'required', 'boolean'],
         ];
     }
@@ -181,6 +184,7 @@ class UpdateEnseignantRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'date_statut.before_or_equal' => 'La date du changement de statut ne peut pas être dans le futur.',
             'compte_bancaire.code_banque.size' => 'Le code banque doit comporter exactement 5 caractères.',
             'compte_bancaire.code_guichet.size' => 'Le code guichet doit comporter exactement 5 caractères.',
             'compte_bancaire.numero_compte.size' => 'Le numéro de compte doit comporter exactement 12 caractères.',
@@ -197,7 +201,7 @@ class UpdateEnseignantRequest extends FormRequest
             'salaire_brut.min' => 'Le salaire brut ne peut pas être négatif.',
             'cni.regex' => 'Le numéro de carte d’identité doit contenir entre 13 et 15 chiffres.',
             'cni.unique' => 'Ce numéro de carte d’identité est déjà utilisé par un autre enseignant.',
-            'email.unique' => 'Cette adresse e-mail est déjà utilisée par un autre enseignant.',
+            'email.unique' => 'Cette adresse e-mail est déjà utilisée par un autre enseignant ou un compte utilisateur.',
             'compte_bancaire.rib.unique' => 'Ce RIB complet est déjà associé à un autre enseignant.',
             'matricule.required' => 'Le matricule est obligatoire.',
             'matricule.unique' => 'Ce matricule existe déjà.',

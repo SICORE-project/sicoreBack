@@ -4,101 +4,158 @@ namespace App\Services;
 
 use App\Models\DelegationCredit;
 use App\Models\VentilationCredit;
+use App\Services\Administration\IaScope;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class DelegationEngagementService
 {
-    /**
-     * Récupérer la période de paie de la délégation.
-     */
-    public function resolvePeriodId(
-        DelegationCredit $delegation
-    ): ?int {
+    public function __construct(
+        private readonly PayrollPageService $payrollPageService
+    ) {}
+
+    public function calculate(
+        DelegationCredit $delegation,
+        VentilationCredit $ventilation
+    ): ?float {
+
+        if ($ventilation->type_ventilation !== 'salaire') {
+            return null;
+        }
+
+        if (
+            ! $delegation->annee_academique_id
+            || ! $ventilation->ia_id
+        ) {
+            return null;
+        }
+
+        // Respecter le périmètre du gestionnaire IA.
+        $user = request()->user();
+
+        if ($user?->hasRole('gestionnaire_ia')) {
+            $iaId = app(IaScope::class)->id($user);
+
+            if (
+                ! $user->hasPermission('paie.etat_salaires.read')
+                || ! $iaId
+                || (int) $iaId !== (int) $ventilation->ia_id
+            ) {
+                return null;
+            }
+        }
+
+        // Identifier le mois de paie.
         $periode = Str::upper(
             Str::ascii(trim((string) $delegation->periode_paie))
         );
 
         $mois = [
-            'JANVIER' => '01',
-            'FEVRIER' => '02',
-            'MARS' => '03',
-            'AVRIL' => '04',
-            'MAI' => '05',
-            'JUIN' => '06',
-            'JUILLET' => '07',
-            'AOUT' => '08',
-            'SEPTEMBRE' => '09',
-            'OCTOBRE' => '10',
-            'NOVEMBRE' => '11',
-            'DECEMBRE' => '12',
+            'JANVIER' => 1,
+            'FEVRIER' => 2,
+            'MARS' => 3,
+            'AVRIL' => 4,
+            'MAI' => 5,
+            'JUIN' => 6,
+            'JUILLET' => 7,
+            'AOUT' => 8,
+            'SEPTEMBRE' => 9,
+            'OCTOBRE' => 10,
+            'NOVEMBRE' => 11,
+            'DECEMBRE' => 12,
         ];
 
-        if (! preg_match('/^([A-Z]+)\s+(\d{4})$/', $periode, $matches)) {
+        if (! preg_match(
+            '/^([A-Z]+)(?:\s+(\d{4}))?$/',
+            $periode,
+            $matches
+        )) {
             return null;
         }
 
-        if (! isset($mois[$matches[1]])) {
+        $month = $mois[$matches[1]] ?? null;
+
+        if ($month === null) {
             return null;
         }
 
-        $code = $matches[2].'-'.$mois[$matches[1]];
-
-        $id = DB::table('payroll_periods')
-            ->where('code', $code)
-            ->value('id');
-
-        return $id !== null ? (int) $id : null;
-    }
-
-    /**
-     * Calculer l'engagement d'une ventilation.
-     */
-    public function calculate(
-        DelegationCredit $delegation,
-        VentilationCredit $ventilation
-    ): ?float {
-        // Les primes scolaires seront traitées séparément.
-        if ($ventilation->type_ventilation !== 'salaire') {
-            return null;
-        }
-
-        $periodId = $this->resolvePeriodId($delegation);
-
-        if ($periodId === null) {
-            return null;
-        }
-
-        $corps = DB::table('corps_enseignant')
+        // Correspondance corps et statut.
+        $corpsCode = DB::table('corps_enseignant')
             ->where('id', $ventilation->corps_enseignant_id)
             ->value('code');
 
-        $typeEngagement = match ($corps) {
-            'VAC' => 'vacataire',
-            'PC' => 'contractuel',
+        $statutCode = match ($corpsCode) {
+            'VAC' => 'VACATAIRE',
+            'PC' => 'CONTRACTUEL',
             default => null,
         };
 
-        if ($typeEngagement === null) {
+        if ($statutCode === null) {
             return null;
         }
 
-        $query = DB::table('payroll_payslips as p')
-            ->join(
-                'enseignants as e',
-                'e.id',
-                '=',
-                'p.enseignant_id'
-            )
-            ->where('p.payroll_period_id', $periodId)
-            ->where('e.ia_id', $ventilation->ia_id)
-            ->where('e.corps_id', $ventilation->corps_enseignant_id)
-            ->where('e.type_engagement', $typeEngagement);
+        $statutId = DB::table('statuts_enseignant')
+            ->where('code', $statutCode)
+            ->value('id');
 
-        if ($ventilation->ief_id !== null) {
-            $query->where('e.ief_id', $ventilation->ief_id);
+        if ($statutId === null) {
+            return null;
         }
 
-        return (float) $query->sum('p.net_amount');
+        // Utiliser les filtres existants de l'État des salaires.
+        $filters = [
+            'payroll_month' => $month,
+            'academic_year_id' => (int) $delegation->annee_academique_id,
+            'statut_enseignant_id' => (int) $statutId,
+            'ia_id' => (int) $ventilation->ia_id,
+        ];
+
+        if ($ventilation->ief_id !== null) {
+            $filters['ief_id'] = (int) $ventilation->ief_id;
+        }
+
+        // Vérifier la période exacte.
+        $period = app(PayrollMonthResolver::class)->resolve(
+            $month,
+            (int) $delegation->annee_academique_id
+        );
+
+        if (! $period) {
+            return null;
+        }
+
+        if (
+            isset($matches[2])
+            && $period->start_date->format('Y') !== $matches[2]
+        ) {
+            return null;
+        }
+
+        // Consommer le service existant sans le modifier.
+        $report = $this->payrollPageService
+            ->forIa((int) $ventilation->ia_id)
+            ->page(
+                'paie-etat-salaires',
+                (int) $period->id,
+                $filters
+            );
+
+        if (
+            ! empty($report['statement_unavailable'])
+            || empty($report['period'])
+        ) {
+            return null;
+        }
+
+        // Récupérer uniquement le net à payer.
+        $rows = collect(
+            data_get($report, 'salary_statement.rows', [])
+        );
+
+        if ($rows->isEmpty()) {
+            return null;
+        }
+
+        return (float) $rows->sum('net');
     }
 }

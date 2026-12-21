@@ -298,7 +298,7 @@ class Enseignant extends Model
             'suspension_provisoire' => 'Suspendu provisoirement',
             'abandon' => 'Abandon',
             'decede' => 'Décédé',
-            'integre' => 'Intégré',
+            'integre' => 'Intégré (mis en solde)',
             'radie' => 'Radié',
             'cessation_paiement' => 'Cessation de paiement',
         ];

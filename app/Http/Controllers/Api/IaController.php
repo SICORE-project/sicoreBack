@@ -38,6 +38,15 @@ class IaController extends Controller
                 'contractuels' => $engagements['contractuel'],
                 'vacataires' => $engagements['vacataire'],
             ];
+            $situations = (clone $teachers)->whereIn('e.statut', ['decede', 'abandon', 'retraite', 'integre'])
+                ->groupBy('e.statut')->selectRaw('e.statut, COUNT(*) as total')->pluck('total', 'statut');
+            $data['indicateurs'] += [
+                'decedes' => (int) ($situations['decede'] ?? 0),
+                'abandons' => (int) ($situations['abandon'] ?? 0),
+                'retraites' => (int) ($situations['retraite'] ?? 0),
+                'integres' => (int) ($situations['integre'] ?? 0),
+                'retraites_proches' => \App\Support\TeacherRetirement::scope(clone $teachers, 'e')->count(),
+            ];
             foreach (['ief_id' => 'iefs', 'lieu_service_id' => 'lieu_de_services'] as $field => $table) {
                 // Comptage par structure grâce à l'index, puis ajout des libellés : évite une
                 // jointure sur chaque enseignant de l'IA.
@@ -77,12 +86,15 @@ class IaController extends Controller
 
     public function teachers(Request $request)
     {
-        $data = $request->validate(['search' => ['nullable', 'string', 'max:100'], 'page' => ['nullable', 'integer', 'min:1'], 'ief_id' => ['nullable', 'integer'], 'lieu_service_id' => ['nullable', 'integer'], 'engagement' => ['nullable', 'in:non_fonctionnaires,contractuel,vacataire']]);
+        $data = $request->validate(['search' => ['nullable', 'string', 'max:100'], 'page' => ['nullable', 'integer', 'min:1'], 'ief_id' => ['nullable', 'integer'], 'lieu_service_id' => ['nullable', 'integer'], 'engagement' => ['nullable', 'in:non_fonctionnaires,contractuel,vacataire'], 'statut' => ['nullable', 'in:decede,abandon,retraite,integre']]);
         $query = $this->scope->teachers($request->user());
         if (($data['engagement'] ?? null) === 'non_fonctionnaires') {
             TeacherEngagement::filter($query, ['contractuel', 'vacataire'], 'e');
         } elseif (! empty($data['engagement'])) {
             TeacherEngagement::filter($query, $data['engagement'], 'e');
+        }
+        if (! empty($data['statut'])) {
+            $query->where('e.statut', $data['statut']);
         }
         foreach (['ief_id', 'lieu_service_id'] as $field) {
             if (! empty($data[$field])) {
@@ -93,7 +105,8 @@ class IaController extends Controller
             $query->where(fn ($q) => $q->where('e.nom', 'like', '%'.$term.'%')->orWhere('e.prenom', 'like', '%'.$term.'%')->orWhere('e.matricule', 'like', '%'.$term.'%'));
         }
 
-        $teachers = $query->orderBy('e.nom')->orderBy('e.id')->paginate(20, ['e.id', 'e.matricule', 'e.nom', 'e.prenom', 'e.statut', 'e.date_prise_service', 'e.type_engagement']);
+        $teachers = $query->orderBy('e.nom')->orderBy('e.id')->paginate(20, ['e.id', 'e.matricule', 'e.nom', 'e.prenom', 'e.statut', 'e.date_prise_service', 'e.type_engagement', ...(\App\Support\TeacherRetirement::available() ? ['e.date_naissance'] : [])]);
+        $teachers->getCollection()->transform(fn ($t) => (object) ((array) $t + \App\Support\TeacherRetirement::fields($t->date_naissance ?? null, $t->statut ?? null)));
 
         // Statistiques sur tout le périmètre de l'IA, sans les filtres de recherche.
         $scope = $this->scope->teachers($request->user());

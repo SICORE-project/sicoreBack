@@ -11,6 +11,7 @@ use App\Models\Parametrage\LieuService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class DelegationCreditController extends Controller
 {
@@ -216,10 +217,17 @@ class DelegationCreditController extends Controller
             function () use ($delegation, $validated) {
 
                 $delegation = DelegationCredit::query()
-                    ->lockForUpdate()
-                    ->findOrFail($delegation->id);
-
-                $delegation->update([
+                ->lockForUpdate()
+                ->findOrFail($delegation->id);
+            
+            // Protection des délégations déjà engagées.
+            
+            $this->protectEngagedDelegation(
+                $delegation,
+                $validated
+            );
+            
+            $delegation->update([
                     'annee_academique_id' =>
                         $validated['annee_academique_id'],
 
@@ -323,4 +331,93 @@ class DelegationCreditController extends Controller
             ],
         ]);
     }
+
+    /**
+ * Protéger les informations budgétaires
+ * d'une délégation déjà engagée.
+ */
+private function protectEngagedDelegation(
+    DelegationCredit $delegation,
+    array $validated
+): void {
+
+    // Verrouiller les ventilations de la délégation.
+
+    $ventilations = $delegation->ventilations()
+        ->orderBy('id')
+        ->lockForUpdate()
+        ->get(['id']);
+
+    if ($ventilations->isEmpty()) {
+        return;
+    }
+
+    // Vérifier les engagements existants.
+
+    $engagement = DB::table('engagements_credits')
+        ->whereIn(
+            'ventilation_credit_id',
+            $ventilations->pluck('id')->all()
+        )
+        ->orderBy('id')
+        ->lockForUpdate()
+        ->first();
+
+    if ($engagement === null) {
+        return;
+    }
+
+    $errors = [];
+
+    if (
+        (int) $delegation->annee_academique_id
+        !==
+        (int) $validated['annee_academique_id']
+    ) {
+
+        $errors['annee_academique_id'] =
+            'Impossible de modifier l’année académique '
+            . 'd’une délégation déjà engagée.';
+    }
+
+    if (
+        (string) $delegation->periode_paie
+        !==
+        (string) $validated['periode_paie']
+    ) {
+
+        $errors['periode_paie'] =
+            'Impossible de modifier la période de paie '
+            . 'd’une délégation déjà engagée.';
+    }
+
+    if (
+        $delegation->date_delegation?->format('Y-m-d')
+        !==
+        \Illuminate\Support\Carbon::parse(
+            $validated['date_delegation']
+        )->format('Y-m-d')
+    ) {
+
+        $errors['date_delegation'] =
+            'Impossible de modifier la date '
+            . 'd’une délégation déjà engagée.';
+    }
+
+    if (
+        (string) $delegation->reference_lettre
+        !==
+        (string) $validated['reference_lettre']
+    ) {
+
+        $errors['reference_lettre'] =
+            'Impossible de modifier la référence '
+            . 'd’une délégation déjà engagée.';
+    }
+
+    if (!empty($errors)) {
+
+        throw ValidationException::withMessages($errors);
+    }
+}
 }

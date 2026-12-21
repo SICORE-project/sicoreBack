@@ -6,8 +6,9 @@ use App\Mail\TeacherAccountWelcomeMail;
 use App\Models\Admin\Role;
 use App\Models\Admin\User;
 use App\Models\Personnel\Enseignant;
-use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use App\Services\Administration\Personnel\TeacherAccountService;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -31,93 +32,99 @@ class TeacherAccountTest extends TestCase
         Mail::fake();
     }
 
-    private function createAccount(array $extra = [])
+    private function provision(?Enseignant $teacher = null): ?User
     {
-        return $this->postJson('/api/admin/users/teacher-accounts', array_merge([
-            'enseignant_id' => $this->teacher->id, 'email' => 'awa@example.test',
-        ], $extra));
+        return app(TeacherAccountService::class)->provision($teacher ?? $this->teacher, $this->admin->id);
     }
 
-    public function test_creation_links_existing_teacher_assigns_teacher_role_and_sends_welcome(): void
+    public function test_enrolment_creates_teacher_account_and_sends_welcome(): void
     {
-        $this->createAccount(['role_id' => $this->admin->role_id, 'nom' => 'Injected'])->assertCreated()->assertJsonPath('email_sent', true);
-        $user = User::where('enseignant_id', $this->teacher->id)->sole();
+        $user = $this->provision();
+        $this->assertNotNull($user);
         $this->assertSame('enseignant', $user->role->slug);
         $this->assertSame('Ndiaye', $user->nom);
+        $this->assertSame('awa@example.test', $user->email);
         $this->assertSame('actif', $user->statut);
         $this->assertSame($this->admin->id, $user->created_by);
-        $this->assertDatabaseCount('enseignants', 1);
         Mail::assertSent(TeacherAccountWelcomeMail::class, function ($mail) use ($user) {
             $html = $mail->render();
             $this->assertStringContainsString('001234/F', $html);
-            $this->assertStringContainsString('awa@example.test', $html);
             $this->assertStringContainsString('https://sicore.example.test/forgot-password?', $html);
             $this->assertStringNotContainsString($user->password, $html);
             return $mail->hasTo('awa@example.test');
         });
     }
 
-    public function test_search_includes_teachers_with_existing_or_archived_accounts(): void
+    public function test_welcome_is_sent_only_after_commit_and_not_on_rollback(): void
     {
-        foreach (['001234', 'Ndiaye', 'Awa', 'Awa Ndiaye'] as $search) {
-            $this->getJson('/api/admin/users/teacher-candidates?'.http_build_query(['search' => $search]))
-                ->assertOk()->assertJsonPath('total', 1)->assertJsonPath('data.0.id', $this->teacher->id);
+        try {
+            DB::transaction(function () {
+                $this->provision();
+                throw new \RuntimeException('enrolment failed');
+            });
+        } catch (\RuntimeException) {
         }
-        $this->createAccount()->assertCreated();
-        $this->getJson('/api/admin/users/teacher-candidates')->assertJsonPath('total', 1)->assertJsonPath('data.0.has_account', true);
-        User::where('enseignant_id', $this->teacher->id)->first()->delete();
-        $this->getJson('/api/admin/users/teacher-candidates')->assertJsonPath('total', 1)->assertJsonPath('data.0.has_account', true);
-        $this->createAccount(['email' => 'other@example.test'])->assertUnprocessable()->assertJsonValidationErrors('enseignant_id');
+        $this->assertDatabaseMissing('users', ['enseignant_id' => $this->teacher->id]);
+        Mail::assertNothingSent();
     }
 
-    public function test_duplicate_account_and_duplicate_email_are_rejected(): void
+    public function test_no_account_without_email_then_created_when_email_is_added(): void
     {
-        $this->createAccount()->assertCreated();
-        $this->createAccount(['email' => 'other@example.test'])->assertUnprocessable()->assertJsonValidationErrors('enseignant_id');
-        $this->createAccount(['email' => $this->admin->email])->assertUnprocessable()->assertJsonValidationErrors('email');
-        $this->assertDatabaseCount('users', 2);
+        $teacher = Enseignant::create(['nom' => 'Sow', 'prenom' => 'Ali', 'matricule' => 'M-2']);
+        $this->assertNull($this->provision($teacher));
+        $this->assertDatabaseMissing('users', ['enseignant_id' => $teacher->id]);
+        $teacher->update(['email' => 'ali@example.test']);
+        $this->assertNotNull($this->provision($teacher));
+        Mail::assertSent(TeacherAccountWelcomeMail::class, fn ($mail) => $mail->hasTo('ali@example.test'));
+    }
+
+    public function test_existing_or_archived_account_is_not_duplicated(): void
+    {
+        $this->provision()->delete();
+        $this->assertNull($this->provision());
+        $this->assertSame(1, User::withTrashed()->where('enseignant_id', $this->teacher->id)->count());
         Mail::assertSentCount(1);
     }
 
-    public function test_unique_database_constraint_protects_against_duplicate_links(): void
+    public function test_email_already_used_or_missing_role_create_no_account(): void
     {
-        $this->createAccount()->assertCreated();
-        $this->expectException(QueryException::class);
-        User::create(['nom' => 'Duplicate', 'prenom' => 'Test', 'email' => 'duplicate@example.test', 'password' => 'password123', 'enseignant_id' => $this->teacher->id]);
-    }
-
-    public function test_missing_role_and_deleted_teacher_do_not_create_accounts(): void
-    {
+        $this->teacher->update(['email' => $this->admin->email]);
+        $this->assertNull($this->provision());
+        $this->teacher->update(['email' => 'awa@example.test']);
         Role::where('slug', 'enseignant')->update(['est_actif' => false]);
-        $this->createAccount()->assertUnprocessable();
-        $this->teacher->delete();
-        $this->createAccount()->assertNotFound();
+        $this->assertNull($this->provision());
         $this->assertDatabaseCount('users', 1);
         Mail::assertNothingSent();
+    }
+
+    public function test_manual_creation_endpoints_are_removed(): void
+    {
+        // 405 : seules les routes /users/{user} (GET/PUT/DELETE) correspondent encore.
+        $this->assertContains($this->postJson('/api/admin/users/teacher-accounts', ['enseignant_id' => $this->teacher->id, 'email' => 'awa@example.test'])->status(), [404, 405]);
+        $this->assertDatabaseCount('users', 1);
     }
 
     public function test_mail_failure_preserves_account_and_resend_does_not_create_another(): void
     {
         Mail::shouldReceive('to')->once()->andThrow(new \RuntimeException('Mail unavailable'));
-        $response = $this->createAccount()->assertCreated()->assertJsonPath('email_sent', false);
-        $id = $response->json('data.id');
-        $hash = User::findOrFail($id)->password;
+        $user = $this->provision();
+        $hash = $user->password;
         Mail::swap(new \Illuminate\Mail\MailManager($this->app));
         Mail::fake();
-        $this->postJson("/api/admin/users/{$id}/teacher-invitation")->assertOk();
+        $this->postJson("/api/admin/users/{$user->id}/teacher-invitation")->assertOk();
         $this->assertDatabaseCount('users', 2);
-        $this->assertSame($hash, User::findOrFail($id)->password);
+        $this->assertSame($hash, $user->fresh()->password);
         Mail::assertSent(TeacherAccountWelcomeMail::class);
     }
 
-    public function test_users_without_permission_cannot_search_create_or_resend(): void
+    public function test_users_without_permission_cannot_resend(): void
     {
+        $user = $this->provision();
+        Mail::fake();
         // No role implies no permissions without requiring the permissions schema.
         $this->admin->role_id = null;
         $this->admin->unsetRelation('role');
-        $this->getJson('/api/admin/users/teacher-candidates')->assertForbidden();
-        $this->createAccount()->assertForbidden();
-        $this->postJson('/api/admin/users/'.$this->admin->id.'/teacher-invitation')->assertForbidden();
+        $this->postJson('/api/admin/users/'.$user->id.'/teacher-invitation')->assertForbidden();
         Mail::assertNothingSent();
     }
 
@@ -126,33 +133,21 @@ class TeacherAccountTest extends TestCase
         foreach (['2026_08_17_162420_create_password_reset_otps_table', '2026_07_30_135016_create_personal_access_tokens_table'] as $migration) {
             (require database_path('migrations/'.$migration.'.php'))->up();
         }
-        $this->createAccount()->assertCreated();
-        $user = User::where('email', 'awa@example.test')->sole();
+        $user = $this->provision();
         $this->assertNull($user->password_changed_at);
         $this->postJson('/api/admin/users/'.$user->id.'/teacher-invitation')->assertOk();
         $this->postJson('/api/send-otp', ['email' => 'awa@example.test'])->assertOk();
         $otp = Mail::sent(\App\Mail\OtpMail::class)->first()->otp;
         $verification = $this->postJson('/api/verify-otp', ['email' => 'awa@example.test', 'otp' => $otp])->assertOk();
         $this->assertNull($user->fresh()->password_changed_at);
-        $this->postJson('/api/admin/users/'.$user->id.'/teacher-invitation')->assertOk();
         $this->postJson('/api/reset-password-otp', [
             'email' => 'awa@example.test', 'reset_token' => $verification->json('reset_token'),
             'password' => 'NouveauSecret123!', 'password_confirmation' => 'NouveauSecret123!',
         ])->assertOk();
-        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('NouveauSecret123!', User::where('email', 'awa@example.test')->sole()->password));
-        $user = User::where('email', 'awa@example.test')->sole();
-        $this->assertNotNull($user->password_changed_at);
+        $this->assertTrue(\Illuminate\Support\Facades\Hash::check('NouveauSecret123!', $user->fresh()->password));
+        $this->assertNotNull($user->fresh()->password_changed_at);
         Mail::fake();
         $this->postJson('/api/admin/users/'.$user->id.'/teacher-invitation')->assertUnprocessable();
         Mail::assertNothingSent();
-    }
-
-    public function test_search_is_paginated(): void
-    {
-        for ($i = 0; $i < 22; $i++) {
-            Enseignant::create(['nom' => 'Diallo', 'prenom' => 'Test', 'matricule' => 'M'.$i]);
-        }
-        $this->getJson('/api/admin/users/teacher-candidates')->assertJsonCount(20, 'data')->assertJsonPath('last_page', 2);
-        $this->getJson('/api/admin/users/teacher-candidates?page=2')->assertJsonCount(3, 'data');
     }
 }

@@ -44,7 +44,7 @@ class TeacherImportController extends Controller
             rewind($handle);
             $headers = fgetcsv($handle, 0, $delimiter, '"', '');
             $headers = array_map(fn ($value) => trim(preg_replace('/^\xEF\xBB\xBF/', '', (string) $value)), $headers);
-            $required = ['matricule', 'nom', 'prenom', 'date_naissance', 'cni', 'telephone',
+            $required = ['matricule', 'nom', 'prenom', 'date_naissance', 'email', 'cni', 'telephone',
                 'statut_enseignant_id', 'ief_id', 'code_banque', 'code_guichet', 'numero_compte'];
             $canonicalHeaders = array_map(fn ($header) => TeacherImportReferences::FIELDS[$header][0] ?? $header, $headers);
             $missing = array_diff($required, $canonicalHeaders);

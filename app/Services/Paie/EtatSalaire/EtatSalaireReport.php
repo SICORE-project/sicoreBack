@@ -55,17 +55,26 @@ trait EtatSalaireReport
             $items = collect();
         }
 
-        // Édition IA : l'État des salaires d'une IA n'est disponible qu'après validation de son Édition du mois.
+        // Édition IA : l'État des salaires d'une IA n'est disponible, pour chaque corps (contractuels,
+        // vacataires), qu'après validation de l'Édition de ce corps pour le mois.
         $editionNotice = null;
         if ($period && Schema::hasTable('payroll_edition_validations')) {
-            $validatedIas = app(\App\Services\PayrollEditionService::class)->validatedIas($period);
-            $blockedIas = $items->map(fn (PayrollPayslip $payslip) => $this->payslipIaId($payslip))->unique()
-                ->reject(fn ($ia) => $ia !== null && in_array($ia, $validatedIas, true))->values();
-            if ($blockedIas->isNotEmpty()) {
-                $items = $items->filter(fn (PayrollPayslip $payslip) => in_array($this->payslipIaId($payslip), $validatedIas, true))->values();
+            $validatedPairs = app(\App\Services\PayrollEditionService::class)->validatedPairs($period);
+            $pairOf = fn (PayrollPayslip $payslip): string => $this->payslipIaId($payslip).'|'.\App\Support\TeacherEngagement::typeFor(
+                $payslip->enseignant?->getAttribute('statut_enseignant_id') !== null ? (int) $payslip->enseignant->getAttribute('statut_enseignant_id') : null,
+                $payslip->enseignant?->getAttribute('type_engagement'));
+            $blocked = $items->map($pairOf)->unique()->reject(fn (string $pair) => in_array($pair, $validatedPairs, true))->values();
+            if ($blocked->isNotEmpty()) {
+                $items = $items->filter(fn (PayrollPayslip $payslip) => in_array($pairOf($payslip), $validatedPairs, true))->values();
+                $corpsLabels = \App\Services\PayrollEditionService::CORPS;
                 $editionNotice = 'Édition non validée pour : '
-                    .$blockedIas->map(fn ($id) => $id === null ? 'IA non renseignée' : $ias->get($id, 'IA #'.$id))->implode(', ')
-                    .'. L’État des salaires de ces IA sera disponible après validation de leur Édition (Paie > États de présence > Édition).';
+                    .$blocked->map(function (string $pair) use ($ias, $corpsLabels): string {
+                        [$id, $corps] = explode('|', $pair) + [null, null];
+                        $ia = $id === '' ? 'IA non renseignée' : $ias->get((int) $id, 'IA #'.$id);
+
+                        return $ia.' ('.mb_strtolower($corpsLabels[$corps] ?? 'corps non reconnu').')';
+                    })->implode(', ')
+                    .'. Ces bulletins seront disponibles après validation de l’Édition de chaque corps (Paie > États de présence > Édition).';
             }
         }
 
@@ -309,6 +318,12 @@ trait EtatSalaireReport
                     ? 'Le Directeur de l’Administration générale et de l’Équipement (DAGE)'
                     : 'Le responsable habilité de la paie',
                 'generated_at' => now()->format('d/m/Y à H:i'),
+                // N° Carton proposés à l'IA (lecture seule des ventilations).
+                'cartons' => app(EtatSalaireCartons::class)->forStatement(
+                    $period,
+                    filled($criteria['ia_id'] ?? null) ? (int) $criteria['ia_id'] : $this->iaScopeId,
+                    filled($criteria['statut_enseignant_id'] ?? null) ? (int) $criteria['statut_enseignant_id'] : null
+                ),
             ],
         ];
     }
@@ -365,8 +380,6 @@ trait EtatSalaireReport
             ['key' => 'account', 'label' => 'N° compte'],
             ['key' => 'parts', 'label' => 'Parts'],
             ['key' => 'bank', 'label' => 'Banque'],
-            ['key' => 'payment_place', 'label' => 'Lieu de paiement'],
-            ['key' => 'payment_status_label', 'label' => 'Paiement'],
         ];
 
         if ($withSignature) {

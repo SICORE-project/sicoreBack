@@ -4,6 +4,8 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
 
 class VentilationCredit extends Model
 {
@@ -36,4 +38,12 @@ class VentilationCredit extends Model
             'delegation_credit_id'
         );
     }
+
+    public function engagements(): HasMany
+{
+    return $this->hasMany(
+        EngagementCredit::class,
+        'ventilation_credit_id'
+    );
+}
 }

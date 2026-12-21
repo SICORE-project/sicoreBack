@@ -24,9 +24,38 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Enseignant extends Model
 {
+    /** Situations où l'enseignant ne travaille plus. */
+    public const STATUTS_SORTIS = ['decede', 'abandon', 'retraite'];
+
+    /**
+     * Situations où l'enseignant sort du module (désactivé, plus de paie SICORE) :
+     * il ne travaille plus, ou il est intégré dans la fonction publique (mis en solde).
+     */
+    public const STATUTS_DESACTIVES = [...self::STATUTS_SORTIS, 'integre'];
+
+    /** Libellés des statuts (situations). */
+    public const STATUTS = [
+        'en_activite' => 'En activité',
+        'retraite' => 'Retraité',
+        'suspension_provisoire' => 'Suspendu provisoirement',
+        'abandon' => 'Abandon',
+        'decede' => 'Décédé',
+        'integre' => 'Intégré (mis en solde)',
+        'radie' => 'Radié',
+        'cessation_paiement' => 'Cessation de paiement',
+    ];
+
+    public static function libelleStatut(?string $statut): ?string
+    {
+        return $statut === null ? null : (self::STATUTS[$statut] ?? $statut);
+    }
+
     use \App\Models\Concerns\HasTeacherEmploymentStatus, \App\Models\Concerns\DerivesTeacherIaFromIef;
 
     use HasFactory, SoftDeletes;
+
+    /** N° de pièce d'identité : 13, 14 ou 15 chiffres (CNI, pièces à 14 chiffres…). */
+    public const CNI_REGEX = '/\A[0-9]{13,15}\z/';
 
     /** Limite la requête au périmètre (IA / IEF) de l'utilisateur. */
     public function scopeVisibleTo($query, ?User $user)
@@ -86,6 +115,7 @@ class Enseignant extends Model
 
         'statut',
         'date_statut',
+        'statut_modifie_par',
         'date_recrutement',
         'date_prise_service',
         'date_fin_contrat',
@@ -137,6 +167,17 @@ class Enseignant extends Model
             User::class,
             'created_by'
         );
+    }
+
+    /** Auteur du dernier changement de statut (situation). */
+    public function statutModifiePar()
+    {
+        return $this->belongsTo(User::class, 'statut_modifie_par');
+    }
+
+    public function statutHistoriques()
+    {
+        return $this->hasMany(EnseignantStatutHistorique::class, 'enseignant_id')->orderByDesc('date_statut')->orderByDesc('id');
     }
 
     public function updatedBy()
@@ -484,18 +525,7 @@ class Enseignant extends Model
 
     public function getStatutLibelleAttribute()
     {
-        $statuts = [
-            'en_activite' => 'En activité',
-            'retraite' => 'Retraité',
-            'suspension_provisoire' => 'Suspendu provisoirement',
-            'abandon' => 'Abandon',
-            'decede' => 'Décédé',
-            'integre' => 'Intégré',
-            'radie' => 'Radié',
-            'cessation_paiement' => 'Cessation de paiement',
-        ];
-
-        return $statuts[$this->statut] ?? $this->statut;
+        return self::libelleStatut($this->statut);
     }
 
     // =====================================================

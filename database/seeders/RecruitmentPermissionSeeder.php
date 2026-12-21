@@ -16,10 +16,10 @@ class RecruitmentPermissionSeeder extends Seeder
             ]);
         }
         foreach (Role::all() as $role) {
+            // super_admin, admin et gestionnaire_ia : définis dans config/role-permissions.php.
             $actions = match ($role->slug) {
-                'super_admin','admin' => ['read', 'import', 'transmit', 'service', 'transition'],
                 'drh','agent_drh' => ['read', 'import', 'transmit', 'transition'],
-                'gestionnaire_ia','agent_ia' => ['read', 'service'],
+                'agent_ia' => ['read', 'service'],
                 'dage','gestionnaire_paie','gestionnaire_budget' => ['read'],
                 default => [],
             };

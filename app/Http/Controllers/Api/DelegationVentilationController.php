@@ -10,38 +10,113 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
-use App\Services\DelegationEngagementService;
+//use App\Services\DelegationEngagementService;
 
 class DelegationVentilationController extends Controller
 {
     /**
      * Liste des ventilations d'une délégation.
      */
-   
+   /**
+ * Liste des ventilations d'une délégation
+ * avec les engagements cumulés.
+ */
 public function index(
-    DelegationCredit $delegation,
-    DelegationEngagementService $engagementService
+    DelegationCredit $delegation
 ): JsonResponse {
+
     $ventilations = $delegation->ventilations()
+        ->withSum(
+            'engagements as montant_engage',
+            'montant'
+        )
         ->orderByDesc('id')
         ->get();
 
+    $montantTotal = '0.00';
+    $montantTotalEngage = '0.00';
+    $montantTotalDisponible = '0.00';
+
     foreach ($ventilations as $ventilation) {
+
+        $montant = (string) $ventilation->montant;
+
+        $engagement = bcadd(
+            (string) (
+                $ventilation->montant_engage
+                ?? '0.00'
+            ),
+            '0',
+            2
+        );
+
+        $disponible = bcsub(
+            $montant,
+            $engagement,
+            2
+        );
+
+        // Engagement cumulé de la ventilation.
+
         $ventilation->setAttribute(
             'engagement',
-            $engagementService->calculate(
-                $delegation,
-                $ventilation
-            )
+            $engagement
+        );
+
+        // Crédit restant disponible.
+
+        $ventilation->setAttribute(
+            'montant_disponible',
+            $disponible
+        );
+
+        // Indicateur de protection.
+
+        $ventilation->setAttribute(
+            'est_engage',
+            $ventilation->montant_engage !== null
+        );
+
+        // Calcul des totaux de la délégation.
+
+        $montantTotal = bcadd(
+            $montantTotal,
+            $montant,
+            2
+        );
+
+        $montantTotalEngage = bcadd(
+            $montantTotalEngage,
+            $engagement,
+            2
+        );
+
+        $montantTotalDisponible = bcadd(
+            $montantTotalDisponible,
+            $disponible,
+            2
         );
     }
 
     return response()->json([
+
         'data' => $ventilations,
-        'delegation' => $delegation->load('anneeAcademique'),
+
+        'delegation' => $delegation->load(
+            'anneeAcademique'
+        ),
+
         'stats' => [
+
             'total' => $ventilations->count(),
-            'montant_total' => $ventilations->sum('montant'),
+
+            'montant_total' => $montantTotal,
+
+            'montant_engage' =>
+                $montantTotalEngage,
+
+            'montant_disponible' =>
+                $montantTotalDisponible,
         ],
     ]);
 }
@@ -169,11 +244,18 @@ $validated['numero_carton'] = $validated['numero_autorisation'];
                 ->lockForUpdate()
                 ->findOrFail($delegation->id);
 
-            $ventilation = $delegation->ventilations()
+                $ventilation = $delegation->ventilations()
                 ->whereKey($ventilation->id)
                 ->lockForUpdate()
                 ->firstOrFail();
-
+            
+            // Protection des crédits déjà engagés.
+            
+            $this->protectEngagedVentilation(
+                $ventilation,
+                $validated
+            );
+            
             $ventilation->update($validated);
 
             $this->updateMontantTotal($delegation);
@@ -214,7 +296,16 @@ $validated['numero_carton'] = $validated['numero_autorisation'];
                         "Le numéro d'autorisation est obligatoire pour la récupération.",
                 ]);
             }
-    
+            $this->protectEngagedVentilation(
+                $ventilation,
+                [
+                    'numero_carton' =>
+                        $ventilation->numero_autorisation,
+            
+                    'montant' =>
+                        $ventilation->montant,
+                ]
+            );
             $ventilation->numero_carton =
                 $ventilation->numero_autorisation;
     
@@ -246,8 +337,23 @@ $validated['numero_carton'] = $validated['numero_autorisation'];
                 ->whereKey($ventilation->id)
                 ->lockForUpdate()
                 ->firstOrFail();
+// Empêcher la suppression d'un crédit déjà engagé.
 
-            $ventilation->delete();
+$engagement = $ventilation->engagements()
+    ->orderBy('id')
+    ->lockForUpdate()
+    ->first();
+
+if ($engagement !== null) {
+
+    throw ValidationException::withMessages([
+        'engagement' =>
+            'Suppression impossible : cette ventilation '
+            . 'possède déjà des engagements.',
+    ]);
+}
+
+$ventilation->delete();
 
             $this->updateMontantTotal($delegation);
         });
@@ -359,6 +465,102 @@ $validated['numero_carton'] = $validated['numero_autorisation'];
             404
         );
     }
+
+
+    /**
+ * Protéger une ventilation ayant déjà des engagements.
+ */
+private function protectEngagedVentilation(
+    VentilationCredit $ventilation,
+    array $validated
+): void {
+
+    $engagements = $ventilation->engagements()
+        ->orderBy('id')
+        ->lockForUpdate()
+        ->get();
+
+    // Aucun engagement : modification normale.
+
+    if ($engagements->isEmpty()) {
+        return;
+    }
+
+    // Calcul exact du montant déjà engagé.
+
+    $montantEngage = '0.00';
+
+    foreach ($engagements as $engagement) {
+
+        $montantEngage = bcadd(
+            $montantEngage,
+            (string) $engagement->montant,
+            2
+        );
+    }
+
+    // Champs qui ne doivent plus être modifiés.
+
+    $champsProteges = [
+        'corps_enseignant_id',
+        'ia_id',
+        'ief_id',
+        'centre_execution',
+        'budget',
+        'activite',
+        'imputation_budgetaire',
+        'numero_autorisation',
+        'numero_carton',
+        'type_ventilation',
+    ];
+
+    $errors = [];
+
+    foreach ($champsProteges as $champ) {
+
+        if (!array_key_exists($champ, $validated)) {
+            continue;
+        }
+
+        $ancienneValeur = $ventilation->getAttribute($champ);
+        $nouvelleValeur = $validated[$champ];
+
+        if (
+            ($ancienneValeur === null) !==
+            ($nouvelleValeur === null)
+            || (string) $ancienneValeur !==
+               (string) $nouvelleValeur
+        ) {
+
+            $errors[$champ] =
+                'Ce champ ne peut plus être modifié : '
+                . 'la ventilation possède des engagements.';
+        }
+    }
+
+    // Le montant ne peut pas devenir inférieur
+    // au total déjà engagé.
+
+    if (
+        bccomp(
+            (string) $validated['montant'],
+            $montantEngage,
+            2
+        ) < 0
+    ) {
+
+        $errors['montant'] =
+            'Le montant du crédit ne peut pas être inférieur '
+            . 'au montant déjà engagé de '
+            . $montantEngage
+            . ' FCFA.';
+    }
+
+    if (!empty($errors)) {
+
+        throw ValidationException::withMessages($errors);
+    }
+}
 
     /**
      * Recalculer le montant total de la délégation.

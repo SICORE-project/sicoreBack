@@ -12,7 +12,8 @@ use Illuminate\Validation\Rule;
  * (Gestion du personnel > Enseignants). Réutilise les règles de la fiche (mêmes contrôles qu'en
  * Personnel), limitées aux informations ouvertes aux IA :
  * situation familiale et parts, banque/RIB, dates de service et contrat,
- * affectation dans l'IA, diplôme/catégorie, syndicat, mutuelle.
+ * affectation dans l'IA, diplôme/catégorie, syndicat, mutuelle, statut
+ * (situation : en activité, décédé, abandon, retraité…) et sa date.
  */
 class UpdateIaTeacherRequest extends UpdateEnseignantRequest
 {
@@ -22,6 +23,7 @@ class UpdateIaTeacherRequest extends UpdateEnseignantRequest
         'compte_bancaire',
         'date_prise_service', 'date_recrutement', 'date_fin_contrat',
         'ief_id', 'lieu_service_id', 'diplome_id', 'categorie_id', 'syndicat', 'mutuelle',
+        'statut', 'date_statut',
     ];
 
     /** Champs recalculés par la fiche à partir des champs envoyés. */
@@ -29,7 +31,7 @@ class UpdateIaTeacherRequest extends UpdateEnseignantRequest
         'situation_matrimoniale' => ['est_en_couple', 'nombre_parts_fiscales', 'nombre_femmes', 'conjoint_travaille'],
         'nombre_enfants' => ['nombre_parts_fiscales'],
         'nombre_femmes' => ['nombre_femmes'],
-        'conjoint_travaille' => ['conjoint_travaille'],
+        'conjoint_travaille' => ['conjoint_travaille', 'nombre_parts_fiscales'],
         'diplome_id' => ['salaire_brut'],
         'categorie_id' => ['salaire_brut'],
         'ief_id' => ['ia_id'],

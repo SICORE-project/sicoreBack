@@ -21,15 +21,19 @@ class TeacherFamilyStatusTest extends TestCase
             }
         }
     }
-    public function test_parts_include_children_ignore_spouse_work_and_are_capped(): void
+    public function test_parts_include_children_remove_half_part_when_spouse_works_and_are_capped(): void
     {
         Schema::create('statuts_enseignant', function ($table) { $table->id(); $table->string('code'); $table->string('libelle'); });
+        // [situation, enfants, parts si conjoint sans emploi, parts si conjoint qui travaille]
+        // Le travail du conjoint ne compte que pour un enseignant marié.
+        $cases = [['celibataire', 0, 1.0, 1.0], ['celibataire', 2, 2.0, 2.0], ['marie', 0, 2.0, 1.5],
+            ['marie', 2, 3.0, 2.5], ['celibataire', 10, 5.0, 5.0], ['marie', 10, 5.0, 5.0]];
         foreach ([StoreEnseignantRequest::class, UpdateEnseignantRequest::class] as $class) {
-            foreach ([['celibataire', 0, 1.0], ['celibataire', 2, 2.0], ['marie', 0, 2.0], ['marie', 2, 3.0], ['celibataire', 10, 5.0], ['marie', 10, 5.0]] as [$state, $children, $expected]) {
-                foreach ([false, true] as $spouseWorks) {
-                    $request = $class::create('/', 'POST', ['situation_matrimoniale' => $state, 'nombre_enfants' => $children, 'conjoint_travaille' => $spouseWorks]);
+            foreach ($cases as [$state, $children, $notWorking, $working]) {
+                foreach ([false => $notWorking, true => $working] as $spouseWorks => $expected) {
+                    $request = $class::create('/', 'POST', ['situation_matrimoniale' => $state, 'nombre_enfants' => $children, 'conjoint_travaille' => (bool) $spouseWorks]);
                     (new \ReflectionMethod($request, 'prepareForValidation'))->invoke($request);
-                    $this->assertSame($expected, (float) $request->input('nombre_parts_fiscales'));
+                    $this->assertSame($expected, (float) $request->input('nombre_parts_fiscales'), "$class $state $children ".($spouseWorks ? 'conjoint travaille' : ''));
                 }
             }
         }

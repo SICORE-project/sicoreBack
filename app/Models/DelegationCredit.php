@@ -18,6 +18,7 @@ class DelegationCredit extends Model
         'objet',
        
         'periode_paie',
+        'montant_total',
         'date_delegation',
     ];
 

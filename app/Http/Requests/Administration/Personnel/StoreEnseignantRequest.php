@@ -56,7 +56,7 @@ class StoreEnseignantRequest extends FormRequest
         $this->merge([
             'nombre_femmes' => $marie ? ($this->input('nombre_femmes') ?? 0) : 0,
             'conjoint_travaille' => $conjointTravaille,
-            'nombre_parts_fiscales' => min(5, ($this->input('situation_matrimoniale') === 'celibataire' ? 1 : 2) + ($enfants * .5)),
+            'nombre_parts_fiscales' => $this->teacherTaxParts($this->input('situation_matrimoniale') === 'celibataire', $enfants, $conjointTravaille),
             'salaire_brut' => $this->corpsEstVacataire() ? 150000 : ($diplome && (($categorieId && (int) $diplome->categorie_id === $categorieId) || (!$categorieId && !$this->corpsEstContractuel())) ? $diplome->salaire_brut : null),
         ]);
         $this->clearInapplicableTeacherFields();
@@ -117,10 +117,13 @@ class StoreEnseignantRequest extends FormRequest
                 'max:20', "regex:/\A\+?[0-9][0-9 ()-]*\z/"],
 
             'email' => [
-                'nullable',
+                // Obligatoire : le compte SICORE de l'enseignant est créé avec cette adresse.
+                'required',
                 'email',
                 'max:100',
                 Rule::unique('enseignants', 'email'),
+                // Le compte enseignant est créé à l'enrôlement avec cet e-mail.
+                Rule::unique('users', 'email'),
             ],
 
             'adresse' => [
@@ -129,7 +132,7 @@ class StoreEnseignantRequest extends FormRequest
                 'max:255',
             ],
 
-            'cni' => ['required', 'string', 'regex:/\A[0-9]{13,15}\z/', Rule::unique('enseignants', 'cni')],
+            'cni' => ['required', 'string', 'regex:'.\App\Models\Personnel\Enseignant::CNI_REGEX, Rule::unique('enseignants', 'cni')],
             'diplome_id' => ['nullable', 'integer', 'exists:diplomes,id', function ($attribute, $value, $fail): void {
                 $diplome = Diplome::find($value);
                 if ($this->filled('categorie_id') && $diplome && (int) $diplome->categorie_id !== $this->integer('categorie_id')) {
@@ -213,6 +216,8 @@ class StoreEnseignantRequest extends FormRequest
                 ]),
             ],
 
+            'date_statut' => ['nullable', 'date', 'before_or_equal:today'],
+
             'est_actif' => [
                 'required',
                 'boolean',
@@ -234,8 +239,8 @@ class StoreEnseignantRequest extends FormRequest
             ],
 
             'compte_bancaire.code_banque' => ['required', 'string', 'size:5', 'regex:/\ASN[0-9]{3}\z/'],
-            'compte_bancaire.code_guichet' => ['required', 'string', 'size:5', 'regex:/\A[0-9]{5}\z/'],
-            'compte_bancaire.numero_compte' => ['required', 'string', 'size:12', 'regex:/\A[0-9]{12}\z/'],
+            'compte_bancaire.code_guichet' => ['required', 'string', 'size:5', 'regex:/\A[0-9]{5}\z/', \App\Support\TeacherRib::keyRule($this->input('compte_bancaire'), 'code_guichet')],
+            'compte_bancaire.numero_compte' => ['required', 'string', 'size:12', 'regex:/\A[0-9]{12}\z/', \App\Support\TeacherRib::keyRule($this->input('compte_bancaire'), 'numero_compte')],
 
             'compte_bancaire.rib' => [
                 'required',
@@ -249,6 +254,8 @@ class StoreEnseignantRequest extends FormRequest
                 'string',
                 'size:2',
                 "regex:/\A[0-9]+\z/",
+                // Clé saisie comparée à la clé calculée par le système.
+                \App\Support\TeacherRib::keyRule($this->input('compte_bancaire')),
             ],
 
             'compte_bancaire.iban' => [
@@ -359,6 +366,10 @@ class StoreEnseignantRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'email.required' => 'L’adresse e-mail est obligatoire : elle sert à créer le compte SICORE de l’enseignant.',
+            'email.email' => 'Veuillez saisir une adresse e-mail valide.',
+            'date_naissance.required' => 'La date de naissance est obligatoire.',
+            'date_statut.before_or_equal' => 'La date du changement de statut ne peut pas être dans le futur.',
             ...$this->teacherIdentityMessages(),
             'nombre_femmes.integer' => 'Le nombre de femmes doit être un nombre entier.',
             'nombre_femmes.min' => 'Le nombre de femmes ne peut pas être négatif.',
@@ -370,7 +381,7 @@ class StoreEnseignantRequest extends FormRequest
             'salaire_brut.min' => 'Le salaire brut ne peut pas être négatif.',
             'cni.regex' => 'Le numéro de carte d’identité doit contenir entre 13 et 15 chiffres.',
             'cni.unique' => 'Ce numéro de carte d’identité est déjà utilisé par un autre enseignant.',
-            'email.unique' => 'Cette adresse e-mail est déjà utilisée par un autre enseignant.',
+            'email.unique' => 'Cette adresse e-mail est déjà utilisée par un autre enseignant ou un compte utilisateur.',
             'compte_bancaire.rib.unique' => 'Ce RIB complet est déjà associé à un autre enseignant.',
             'matricule.required' =>
                 'Le matricule est obligatoire.',

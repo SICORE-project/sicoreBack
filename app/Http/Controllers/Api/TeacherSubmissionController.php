@@ -42,7 +42,7 @@ class TeacherSubmissionController extends Controller
     {
         $query = TeacherSubmission::query();
         if ($request->user()->hasRole('gestionnaire_ia')) $query->where('teacher_submissions.ia_id', $scope->id($request->user()));
-        else abort_unless($request->user()->hasRole('super_admin'), 403);
+        else abort_unless($request->user()->hasRole('super_admin') || $request->user()->hasPermission('enseignants.validate'), 403);
         // Statistiques sur tous les dossiers du périmètre, avant le filtre d'affichage.
         $stats = [
             'total' => (clone $query)->count(),
@@ -63,7 +63,11 @@ class TeacherSubmissionController extends Controller
             }
             $bankId = data_get($payload, 'compte_bancaire.institut_financier_id');
             $payload['compte_bancaire']['institut_financier'] = $bankId ? DB::table('instituts_financieres')->find($bankId) : null;
-            return array_merge($submission->toArray(), ['payload' => $payload]);
+            $documents = \Illuminate\Support\Facades\Schema::hasTable('enseignant_documents')
+                ? app(\App\Services\Administration\Personnel\TeacherDocumentService::class)->forSubmission($submission->id)
+                : collect();
+
+            return array_merge($submission->toArray(), ['payload' => $payload, 'documents' => $documents]);
         });
         return response()->json(['data' => $page, 'stats' => $stats]);
     }
