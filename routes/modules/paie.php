@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\DelegationCreditController;
 use App\Http\Controllers\Api\DelegationVentilationController;
 use App\Http\Controllers\Api\DelegationEngagementController;
+use App\Http\Controllers\Api\DelegationCreditReportController;
 
 
 Route::middleware('auth:sanctum')->group(function () {
@@ -34,6 +35,31 @@ Route::middleware('auth:sanctum')->group(function () {
                 ->whereIn('slug', PayrollPageService::SLUGS);
         });
 
+
+
+         /*
+        |--------------------------------------------------------------------------
+        | Édition des délégations de crédits
+        |--------------------------------------------------------------------------
+        */
+
+        Route::prefix('edition-delegations-credits')
+            ->middleware([
+                'payroll.access:read',
+                'permission:paie.edition-delegation.read',
+            ])
+            ->group(function (): void {
+
+                Route::get(
+                    '/options',
+                    [DelegationCreditReportController::class, 'options']
+                )->name('edition-delegations-credits.options');
+
+                Route::get(
+                    '/',
+                    [DelegationCreditReportController::class, 'index']
+                )->name('edition-delegations-credits.index');
+            });
 /*
 |--------------------------------------------------------------------------
 | Édition des engagements par délégation
