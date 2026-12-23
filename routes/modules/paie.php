@@ -17,6 +17,7 @@ use App\Http\Controllers\Api\DelegationCreditController;
 use App\Http\Controllers\Api\DelegationVentilationController;
 use App\Http\Controllers\Api\DelegationEngagementController;
 use App\Http\Controllers\Api\DelegationCreditReportController;
+use App\Http\Controllers\Api\DelegationProjectionController;
 
 
 Route::middleware('auth:sanctum')->group(function () {
@@ -60,6 +61,31 @@ Route::middleware('auth:sanctum')->group(function () {
                     [DelegationCreditReportController::class, 'index']
                 )->name('edition-delegations-credits.index');
             });
+
+            /*
+|--------------------------------------------------------------------------
+| Projections budgétaires des délégations de crédits
+|--------------------------------------------------------------------------
+*/
+
+Route::prefix('projections-credits')
+->middleware([
+    'payroll.access:read',
+    'permission:paie.projection.read',
+])
+->group(function (): void {
+
+    Route::get(
+        '/options',
+        [DelegationProjectionController::class, 'options']
+    )->name('projections-credits.options');
+
+    Route::get(
+        '/',
+        [DelegationProjectionController::class, 'index']
+    )->name('projections-credits.index');
+
+});
 /*
 |--------------------------------------------------------------------------
 | Édition des engagements par délégation
